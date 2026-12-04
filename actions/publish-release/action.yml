@@ -21,7 +21,7 @@ inputs:
     description: Text appended to the release notes
     default: ""
   latest:
-    description: Mark the release as the latest one
+    description: Mark the release as the latest one; pre-releases never are
     default: "true"
   vt-api-key:
     description: VirusTotal API key; without it the scan is skipped with a warning
@@ -92,11 +92,13 @@ runs:
         uploads=()
         for file in "${files[@]}"; do uploads+=("$file" "$file.sha256"); done
         prerelease=()
-        case "$VERSION" in 0.*|*-*) prerelease=(--prerelease) ;; esac
+        latest="$LATEST"
+        # GitHub rejects a pre-release that is marked as the latest release.
+        case "$VERSION" in 0.*|*-*) prerelease=(--prerelease); latest=false ;; esac
         notes="$RUNNER_TEMP/release-notes.md"
 
         if [ "$DRY_RUN" = "true" ]; then
-          echo "Dry run: would create $TAG ($TITLE) ${prerelease[*]} with:"
+          echo "Dry run: would create $TAG ($TITLE) ${prerelease[*]} --latest=$latest with:"
           printf '  %s\n' "${uploads[@]}"
           cat "$notes"
           exit 0
@@ -107,7 +109,7 @@ runs:
           --target "$GITHUB_SHA" \
           --title "$TITLE" \
           --notes-file "$notes" \
-          --latest="$LATEST" \
+          --latest="$latest" \
           "${prerelease[@]}"
 
         if [ -z "$VT_API_KEY" ]; then
