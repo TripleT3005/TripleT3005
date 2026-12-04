@@ -33,7 +33,7 @@ For .NET, set `ecosystem` and the project file; the action runs `dotnet restore`
 
 `project-license` (default `MIT`) names the program's own license. The check only accepts packages whose licenses are compatible with it and fails for a project license that has no compatibility list yet (see `ALLOWED_BY_PROJECT_LICENSE` in [`third_party_licenses.py`](../scripts/third_party_licenses.py); MIT, Apache-2.0, BSD, ISC, Zlib and GPL-3.0 are listed). Set it in every project that is not MIT licensed, for example `GPL-3.0-or-later`.
 
-Further inputs: `platforms` (target triples or runtime identifiers), `notice-files` (`PACKAGE=PATH`), `source-notes` (`PACKAGE=TEXT`) and `append`; lists take one entry per line.
+Further inputs: `platforms` (target triples or runtime identifiers), `notice-files` (`PACKAGE=PATH`), `source-notes` (`PACKAGE=TEXT`) and `append`; lists take one entry per line. Files in a crate's top folder with `notice` in the name (any case, e.g. `NOTICE`, `NOTICES.md`, `THIRDPARTYNOTICES`) are included as notices automatically; `notice-files` is only needed for other files, and a notice listed both ways appears once.
 
 ### dependency-updates
 
@@ -134,7 +134,7 @@ Für .NET `ecosystem` und die Projektdatei angeben; die Action führt `dotnet re
 
 `project-license` (Standard `MIT`) nennt die Lizenz des Programms selbst. Die Prüfung akzeptiert nur Pakete, deren Lizenzen damit vereinbar sind, und schlägt bei einer Projektlizenz fehl, für die es noch keine Vereinbarkeitsliste gibt (siehe `ALLOWED_BY_PROJECT_LICENSE` in [`third_party_licenses.py`](../scripts/third_party_licenses.py); erfasst sind MIT, Apache-2.0, BSD, ISC, Zlib und GPL-3.0). In jedem Projekt setzen, das nicht unter MIT steht, z. B. `GPL-3.0-or-later`.
 
-Weitere Eingaben: `platforms` (Target Triples oder Runtime Identifier), `notice-files` (`PAKET=PFAD`), `source-notes` (`PAKET=TEXT`) und `append`; Listen mit einem Eintrag pro Zeile.
+Weitere Eingaben: `platforms` (Target Triples oder Runtime Identifier), `notice-files` (`PAKET=PFAD`), `source-notes` (`PAKET=TEXT`) und `append`; Listen mit einem Eintrag pro Zeile. Dateien im obersten Ordner eines Crates mit `notice` im Namen (beliebige Schreibweise, z. B. `NOTICE`, `NOTICES.md`, `THIRDPARTYNOTICES`) werden automatisch als Hinweise übernommen; `notice-files` braucht es nur für andere Dateien, und ein auf beiden Wegen erfasster Hinweis erscheint nur einmal.
 
 ### dependency-updates
 
