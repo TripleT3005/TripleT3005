@@ -6,7 +6,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from third_party_licenses import cargo_metadata, runtime_packages
+from third_party_licenses import ECOSYSTEMS, LicenseError, manifest_for, shipped_packages
 
 # Constants
 DEPENDABOT_AUTHOR = r"dependabot\[bot\]"
@@ -39,11 +39,10 @@ def latest_tag(pattern="v*", cwd=None):
         return None
 
 
-def dependabot_messages(since, lockfile, cwd=None):
+def dependabot_messages(since, lockfile=None, cwd=None):
     revision_range = f"{since}..HEAD" if since else "HEAD"
-    output = git(
-        "log", "--reverse", f"--author={DEPENDABOT_AUTHOR}", "--format=%B%x1e", revision_range, "--", lockfile, cwd=cwd
-    )
+    paths = ["--", lockfile] if lockfile else []
+    output = git("log", "--reverse", f"--author={DEPENDABOT_AUTHOR}", "--format=%B%x1e", revision_range, *paths, cwd=cwd)
     return [message.strip() for message in output.split("\x1e") if message.strip()]
 
 
@@ -91,14 +90,17 @@ def collect_updates(messages):
 
 def shipped_updates(updates, packages):
     versions = {}
+    names = {}
     for package in packages:
-        versions.setdefault(package.name, set()).add(package.version)
+        versions.setdefault(package.name.lower(), set()).add(package.version)
+        names[package.name.lower()] = package.name
     result = []
     for name, update in updates.items():
-        if name not in versions:
+        key = name.lower()
+        if key not in versions:
             continue
-        version = update.version if update.version in versions[name] else sorted(versions[name])[-1]
-        result.append(Update(name, version))
+        version = update.version if update.version in versions[key] else sorted(versions[key])[-1]
+        result.append(Update(names[key], version))
     return sorted(result, key=lambda update: update.name.lower())
 
 
@@ -157,10 +159,13 @@ def suggested_entry(updates):
 # Main
 def main(arguments=None):
     parser = argparse.ArgumentParser(
-        description="List the Dependabot updates of shipped Rust crates since the last release and check the changelog."
+        description="List the Dependabot updates of shipped packages (Cargo or NuGet) since the last release and check the changelog."
     )
     parser.add_argument("--repository", type=Path, default=Path("."))
-    parser.add_argument("--manifest-path", type=Path, default=Path("Cargo.toml"), help="Cargo.toml relative to the repository")
+    parser.add_argument("--ecosystem", choices=ECOSYSTEMS, default="cargo")
+    parser.add_argument(
+        "--manifest-path", type=Path, help="Cargo.toml (default) or the .csproj of the program, relative to the repository"
+    )
     parser.add_argument("--tag-pattern", default="v*", help="Release tags to start from (default: v*)")
     parser.add_argument("--since", help="Git revision to start from (default: newest release tag)")
     parser.add_argument("--platform", action="append", default=[])
@@ -169,11 +174,16 @@ def main(arguments=None):
     options = parser.parse_args(arguments)
 
     repository = options.repository.resolve()
-    manifest = repository / options.manifest_path
-    lockfile = options.manifest_path.parent.joinpath("Cargo.lock").as_posix()
-    since = options.since or latest_tag(options.tag_pattern, repository)
-    updates = collect_updates(dependabot_messages(since, lockfile, repository))
-    packages = runtime_packages(cargo_metadata(manifest, options.platform)) if updates else []
+    try:
+        manifest_path = manifest_for(options.ecosystem, options.manifest_path)
+        # NuGet has no single lockfile per program, so every Dependabot commit is read and filtered by package below.
+        lockfile = manifest_path.parent.joinpath("Cargo.lock").as_posix() if options.ecosystem == "cargo" else None
+        since = options.since or latest_tag(options.tag_pattern, repository)
+        updates = collect_updates(dependabot_messages(since, lockfile, repository))
+        packages = shipped_packages(options.ecosystem, repository / manifest_path, options.platform) if updates else []
+    except LicenseError as error:
+        print(error, file=sys.stderr)
+        return 1
     shipped = shipped_updates(updates, packages)
     start = since or "the first commit"
 

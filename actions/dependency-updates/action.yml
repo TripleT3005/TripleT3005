@@ -1,5 +1,5 @@
 name: Dependency updates
-description: Check that the changelog section of a version mentions every Dependabot update of shipped Rust crates since the last release.
+description: Check that the changelog section of a version mentions every Dependabot update of shipped Rust crates or NuGet packages since the last release.
 
 inputs:
   version:
@@ -8,11 +8,14 @@ inputs:
   repository:
     description: Git repository of the program
     default: .
+  ecosystem:
+    description: Package ecosystem, cargo or nuget
+    default: cargo
   manifest-path:
-    description: Cargo.toml of the program, relative to the repository
-    default: Cargo.toml
+    description: Cargo.toml (default for cargo) or the .csproj of the program (required for nuget), relative to the repository
+    default: ""
   platforms:
-    description: Target triples, one per line
+    description: Target triples (cargo) or runtime identifiers (nuget), one per line
     default: ""
   changelog:
     description: Changelog file, relative to the repository
@@ -29,12 +32,14 @@ runs:
       env:
         VERSION: ${{ inputs.version }}
         REPOSITORY: ${{ inputs.repository }}
+        ECOSYSTEM: ${{ inputs.ecosystem }}
         MANIFEST_PATH: ${{ inputs.manifest-path }}
         PLATFORMS: ${{ inputs.platforms }}
         CHANGELOG: ${{ inputs.changelog }}
         TAG_PATTERN: ${{ inputs.tag-pattern }}
       run: |
-        arguments=(--check "$VERSION" --repository "$REPOSITORY" --manifest-path "$MANIFEST_PATH" --changelog "$CHANGELOG" --tag-pattern "$TAG_PATTERN")
+        arguments=(--check "$VERSION" --ecosystem "$ECOSYSTEM" --repository "$REPOSITORY" --changelog "$CHANGELOG" --tag-pattern "$TAG_PATTERN")
+        if [ -n "$MANIFEST_PATH" ]; then arguments+=(--manifest-path "$MANIFEST_PATH"); fi
         while IFS= read -r platform; do
           if [ -n "$platform" ]; then arguments+=(--platform "$platform"); fi
         done <<< "$PLATFORMS"

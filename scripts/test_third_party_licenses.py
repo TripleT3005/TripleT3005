@@ -135,5 +135,87 @@ class RenderTests(unittest.TestCase):
         self.assertIn("Note:   serialport: used unmodified\n", output)
 
 
+# NuGet
+NUSPEC = """<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">
+  <metadata>
+    <id>Sample</id>
+    <authors>Jane Doe, John Doe</authors>
+    {license}
+    <projectUrl>https://example.com/sample</projectUrl>
+  </metadata>
+</package>
+"""
+
+
+def make_nuget_package(folder, name, version, license_element, files=None):
+    directory = Path(folder) / name.lower() / version
+    directory.mkdir(parents=True)
+    (directory / f"{name.lower()}.nuspec").write_text(NUSPEC.format(license=license_element), encoding="utf-8")
+    for file_name, text in (files or {}).items():
+        (directory / file_name).write_text(text, encoding="utf-8")
+    return f"{name.lower()}/{version}"
+
+
+def assets_for(folder, targets, paths):
+    return {"packageFolders": {str(folder): {}}, "targets": targets, "libraries": {key: {"path": path} for key, path in paths.items()}}
+
+
+class NuGetTests(unittest.TestCase):
+    def test_keeps_packages_with_runtime_assets(self):
+        with tempfile.TemporaryDirectory() as folder:
+            paths = {
+                "Sample/1.2.0": make_nuget_package(folder, "Sample", "1.2.0", '<license type="expression">Apache-2.0</license>'),
+                "Build.Tasks/1.0.0": make_nuget_package(folder, "Build.Tasks", "1.0.0", '<license type="expression">MIT</license>'),
+            }
+            libraries = {
+                "Sample/1.2.0": {"type": "package", "runtime": {"lib/net9.0/Sample.dll": {}}},
+                "Build.Tasks/1.0.0": {"type": "package", "build": {"build/Build.Tasks.props": {}}, "runtime": {"lib/net9.0/_._": {}}},
+                "App.Engine/1.0.0": {"type": "project", "runtime": {"bin/placeholder/App.Engine.dll": {}}},
+            }
+            packages = licenses.nuget_packages(assets_for(folder, {"net10.0": libraries}, paths), [])
+        self.assertEqual([(package.name, package.version) for package in packages], [("Sample", "1.2.0")])
+        self.assertEqual(packages[0].license, "Apache-2.0")
+        self.assertEqual(packages[0].repository, "https://example.com/sample")
+        self.assertEqual(packages[0].authors, ["Jane Doe", "John Doe"])
+
+    def test_detects_license_from_packaged_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            key = make_nuget_package(folder, "Sample", "1.0.0", '<license type="file">LICENSE.txt</license>', {"LICENSE.txt": MIT_TEXT})
+            libraries = {"Sample/1.0.0": {"type": "package", "native": {"runtimes/win-x64/native/sample.dll": {}}}}
+            [package] = licenses.nuget_packages(assets_for(folder, {"net10.0": libraries}, {"Sample/1.0.0": key}), [])
+            self.assertEqual(package.license, "MIT")
+            self.assertEqual(licenses.find_text(package, "MIT"), MIT_TEXT.strip() + "\n")
+
+    def test_filters_targets_by_runtime_identifier(self):
+        assets = {"targets": {"net10.0": {"a": {}}, "net10.0/win-x64": {"b": {}}}}
+        self.assertEqual(licenses.selected_targets(assets, ["win-x64"]), [{"b": {}}])
+        self.assertEqual(len(licenses.selected_targets(assets, [])), 2)
+        with self.assertRaises(licenses.LicenseError):
+            licenses.selected_targets(assets, ["linux-x64"])
+
+    def test_requires_manifest_for_nuget(self):
+        self.assertEqual(licenses.manifest_for("cargo", None), Path("Cargo.toml"))
+        with self.assertRaises(licenses.LicenseError):
+            licenses.manifest_for("nuget", None)
+
+
+# Stored texts
+class StoredFilesTests(unittest.TestCase):
+    def test_uses_stored_license_and_notice(self):
+        with tempfile.TemporaryDirectory() as directory:
+            stored = Path(directory) / "licenses"
+            stored.mkdir()
+            (stored / "PdfPig.LICENSE.txt").write_text(APACHE_TEXT, encoding="utf-8")
+            (stored / "PdfPig.NOTICES.txt").write_text("Derived from Apache software\n", encoding="utf-8")
+            (stored / "Other.LICENSE.txt").write_text(MIT_TEXT, encoding="utf-8")
+            package = make_package(directory, "PdfPig", "Apache-2.0")
+            licenses.attach_stored_files([package], stored)
+            [section] = licenses.build_sections([package])
+        self.assertEqual([path.name for path in package.stored_files], ["PdfPig.LICENSE.txt", "PdfPig.NOTICES.txt"])
+        self.assertEqual(section.text, APACHE_TEXT)
+        self.assertEqual(section.notices, ["Derived from Apache software\n"])
+
+
 if __name__ == "__main__":
     unittest.main()
