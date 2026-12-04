@@ -43,6 +43,7 @@ jobs:
         shell: bash
         run: |
           cargo new --quiet --vcs none sample
+          cargo generate-lockfile --manifest-path sample/Cargo.toml
           cd sample
           git init --quiet
           git -c user.name=ci -c user.email=ci@example.invalid commit --quiet --allow-empty -m "Initial commit"
