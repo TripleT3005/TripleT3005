@@ -310,6 +310,46 @@ class CargoTests(unittest.TestCase):
         self.assertEqual([package.name for package in packages], ["shipped"])
         self.assertEqual(section.notices, ["Shipped\n"])
 
+    def test_lists_proc_macro_but_not_its_dependencies(self):
+        with tempfile.TemporaryDirectory() as directory:
+            names = ["shipped", "shared", "macro", "macro_only"]
+            made = {name: make_package(directory, name, files={"LICENSE": MIT_TEXT}) for name in names}
+
+            def crate(name, kind="lib"):
+                package = made[name]
+                return {
+                    "id": name,
+                    "name": name,
+                    "version": package.version,
+                    "license": package.license,
+                    "manifest_path": str(package.directory / "Cargo.toml"),
+                    "targets": [{"kind": [kind]}],
+                }
+
+            def normal(name):
+                return {"pkg": name, "dep_kinds": [{"kind": None}]}
+
+            metadata = {
+                "workspace_members": ["app"],
+                "packages": [crate("shipped"), crate("shared"), crate("macro", "proc-macro"), crate("macro_only")],
+                "resolve": {
+                    "nodes": [
+                        {"id": "app", "deps": [normal("shipped"), normal("macro")]},
+                        {"id": "shipped", "deps": [normal("shared")]},
+                        {"id": "macro", "deps": [normal("shared"), normal("macro_only")]},
+                        {"id": "shared", "deps": []},
+                        {"id": "macro_only", "deps": []},
+                    ]
+                },
+            }
+            packages = licenses.runtime_packages(metadata)
+        self.assertEqual([package.name for package in packages], ["macro", "shared", "shipped"])
+
+    def test_detects_proc_macro_targets(self):
+        self.assertTrue(licenses.is_proc_macro({"targets": [{"kind": ["proc-macro"]}]}))
+        self.assertFalse(licenses.is_proc_macro({"targets": [{"kind": ["lib"]}, {"kind": ["bin"]}]}))
+        self.assertFalse(licenses.is_proc_macro({}))
+
 
 # Stored texts
 class StoredFilesTests(unittest.TestCase):
