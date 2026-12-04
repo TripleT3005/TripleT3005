@@ -107,6 +107,24 @@ jobs:
           repository: nuget-sample
           manifest-path: NuGetSample.csproj
 
+      - name: Create a sample WPF project
+        shell: bash
+        run: |
+          dotnet new wpf --output wpf-sample --name WpfSample
+          dotnet add wpf-sample/WpfSample.csproj package Newtonsoft.Json --version 13.0.3 --no-restore
+
+      - name: Check the licenses of the sample WPF project
+        uses: ./actions/third-party-licenses
+        with:
+          ecosystem: nuget
+          manifest-path: wpf-sample/WpfSample.csproj
+          title: WPF sample
+          output: wpf-sample/THIRD-PARTY-LICENSES.txt
+
+      - name: Verify the WPF license file
+        shell: bash
+        run: grep -q "Newtonsoft.Json 13.0.3" wpf-sample/THIRD-PARTY-LICENSES.txt
+
       - name: Add a changelog to the sample crate
         shell: bash
         run: printf '# Changelog\n\n## [Unreleased]\n\n## [0.1.0] – 2026-01-01\n\n- First version.\n' > sample/CHANGELOG.md
