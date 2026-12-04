@@ -48,6 +48,37 @@ Further inputs: `ecosystem` and `manifest-path` (as above), `repository`, `chang
 
 Locally, `python scripts/dependency_updates.py` lists the updates since the last release and suggests the changelog entry.
 
+### release-version
+
+Reads the version from `Cargo.toml` (also workspace versions), `package.json`, a project file or a `.props` file, checks that the newest changelog section has that version and, for a new version, that `[Unreleased]` is empty. Outputs `version`, `tag`, `exists` and `prerelease` (0.x or a suffix such as `-beta.1`).
+
+```yaml
+- id: version
+  uses: TripleT3005/TripleT3005/actions/release-version@main
+  with:
+    manifest-path: Cargo.toml
+```
+
+Further inputs: `changelog` and `tag-prefix` (default `v`, for example `firmware-v` for a second release line).
+
+### publish-release
+
+Adds a `.sha256` file for every release file, takes the release notes from the changelog section of `version`, creates a build provenance attestation (public repositories only, check with `gh attestation verify FILE --repo OWNER/NAME`), creates the release and adds VirusTotal scan links. Without `vt-api-key` the scan is skipped with a warning. With `dry-run: "true"` it only prepares files and notes, for pull requests. The job needs `contents: write`, `id-token: write` and `attestations: write`.
+
+```yaml
+- uses: TripleT3005/TripleT3005/actions/publish-release@main
+  with:
+    version: ${{ needs.version.outputs.version }}
+    tag: ${{ needs.version.outputs.tag }}
+    files: |
+      dist/*.zip
+      dist/*.exe
+    vt-api-key: ${{ secrets.VT_API_KEY }}
+    dry-run: ${{ github.event_name == 'pull_request' }}
+```
+
+Further inputs: `title` (default: the tag), `changelog`, `extra-notes` and `latest`.
+
 ### Changes
 
 The projects use `@main`, so changes take effect everywhere at once. Keep inputs and behavior backward compatible.
@@ -97,6 +128,37 @@ Schlägt fehl, wenn der Changelog-Abschnitt von `version` nicht jedes Dependabot
 Weitere Eingaben: `ecosystem` und `manifest-path` (wie oben), `repository`, `changelog` und `tag-pattern`.
 
 Lokal listet `python scripts/dependency_updates.py` die Updates seit dem letzten Release auf und schlägt den Changelog-Eintrag vor.
+
+### release-version
+
+Liest die Version aus `Cargo.toml` (auch Workspace-Versionen), `package.json`, einer Projektdatei oder einer `.props`-Datei, prüft, dass der neueste Changelog-Abschnitt diese Version hat und bei einer neuen Version `[Unreleased]` leer ist. Gibt `version`, `tag`, `exists` und `prerelease` aus (0.x oder ein Zusatz wie `-beta.1`).
+
+```yaml
+- id: version
+  uses: TripleT3005/TripleT3005/actions/release-version@main
+  with:
+    manifest-path: Cargo.toml
+```
+
+Weitere Eingaben: `changelog` und `tag-prefix` (Standard `v`, z. B. `firmware-v` für einen zweiten Release-Strang).
+
+### publish-release
+
+Legt zu jeder Release-Datei eine `.sha256`-Datei an, übernimmt die Release-Notizen aus dem Changelog-Abschnitt von `version`, erstellt einen Herkunftsnachweis (nur bei öffentlichen Repositorys, prüfbar mit `gh attestation verify DATEI --repo OWNER/NAME`), erstellt das Release und ergänzt VirusTotal-Links. Ohne `vt-api-key` entfällt der Scan mit einer Warnung. Mit `dry-run: "true"` bereitet sie nur Dateien und Notizen vor, für Pull Requests. Der Job braucht `contents: write`, `id-token: write` und `attestations: write`.
+
+```yaml
+- uses: TripleT3005/TripleT3005/actions/publish-release@main
+  with:
+    version: ${{ needs.version.outputs.version }}
+    tag: ${{ needs.version.outputs.tag }}
+    files: |
+      dist/*.zip
+      dist/*.exe
+    vt-api-key: ${{ secrets.VT_API_KEY }}
+    dry-run: ${{ github.event_name == 'pull_request' }}
+```
+
+Weitere Eingaben: `title` (Standard: der Tag), `changelog`, `extra-notes` und `latest`.
 
 ### Änderungen
 
