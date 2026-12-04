@@ -1,6 +1,8 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import linux_packages as packages
 
@@ -67,6 +69,29 @@ class FileTests(unittest.TestCase):
                  "--control", "c", "--spec", "s", "--output", directory]
             )
         self.assertEqual(code, 1)
+
+    def test_passes_absolute_binary_paths_to_dpkg_shlibdeps(self):
+        with tempfile.TemporaryDirectory() as directory:
+            Path(directory, "root/usr/bin").mkdir(parents=True)
+            seen = []
+
+            def record(name, binaries):
+                seen.extend(binaries)
+                raise packages.PackageError("stop")
+
+            previous = os.getcwd()
+            os.chdir(directory)
+            try:
+                with mock.patch.object(packages, "linked_libraries", record):
+                    code = packages.main(
+                        ["--name", "x", "--version", "1.0.0", "--stage", "root", "--linked", "usr/bin/x",
+                         "--control", "c", "--spec", "s", "--output", "dist"]
+                    )
+            finally:
+                os.chdir(previous)
+        self.assertEqual(code, 1)
+        self.assertEqual(len(seen), 1)
+        self.assertTrue(seen[0].is_absolute(), seen[0])
 
 
 if __name__ == "__main__":

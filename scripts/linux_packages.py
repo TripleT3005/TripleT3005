@@ -174,6 +174,9 @@ def main(arguments=None):
     parser.add_argument("--check", action="append", default=[], type=Path, help="further ELF file for the glibc check")
     parser.add_argument("--output", default=Path("dist"), type=Path, help="folder for the packages")
     options = parser.parse_args(arguments)
+    # dpkg-shlibdeps runs in a temporary folder, so relative paths would point there.
+    options.stage = options.stage.resolve()
+    options.output = options.output.resolve()
     try:
         if not options.stage.is_dir():
             raise PackageError(f"the stage folder {options.stage} does not exist")
