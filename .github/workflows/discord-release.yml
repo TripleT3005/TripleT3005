@@ -76,6 +76,16 @@ jobs:
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
+      - uses: actions/checkout@v7
+        with:
+          repository: TripleT3005/TripleT3005
+          # Runs started in this repository test their own commit; callers always get main.
+          ref: ${{ github.repository == 'TripleT3005/TripleT3005' && github.sha || 'main' }}
+          path: .shared
+          sparse-checkout: scripts/release.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
       - name: Post release to Discord
         env:
           WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
@@ -87,63 +97,22 @@ jobs:
           PAGE: ${{ inputs.page }}
           IMAGE: ${{ inputs.image }}
         run: |
-          COMMIT=$(git rev-parse HEAD) node - <<'EOF'
-          const fs = require("node:fs");
-          const path = require("node:path");
-
-          // Changelog
-          const { REPOSITORY, TITLE, VERSION, TAG, CHANGELOG, PAGE, IMAGE, COMMIT, RELEASE_ROLE, PRERELEASE_ROLE, RUNNER_TEMP } = process.env;
-          const lines = fs.readFileSync(CHANGELOG, "utf8").replace(/\r\n?/g, "\n").split("\n");
-          const start = lines.findIndex((l) => l.startsWith(`## [${VERSION}]`));
-          if (start < 0) {
-            console.log(`::error::${CHANGELOG} has no section for version ${VERSION}`);
-            process.exit(1);
-          }
-          const end = lines.findIndex((l, i) => i > start && l.startsWith("## ["));
-          const section = lines.slice(start + 1, end < 0 ? undefined : end);
-          const german = section.findIndex((l) => /^### Deutsch\s*$/.test(l));
-          const germanEnd = section.findIndex((l, i) => i > german && /^### /.test(l));
-          const notes = (german < 0 ? section : section.slice(german + 1, germanEnd < 0 ? undefined : germanEnd))
-            .map((l) => l.replace(/^#{3,6} +(.*)$/, "**$1**"))
-            .join("\n")
-            .replace(/\n{3,}/g, "\n\n")
-            .trim();
-
-          // Message
-          const repoUrl = `https://github.com/${REPOSITORY}`;
-          const releaseUrl = `${repoUrl}/releases/tag/${encodeURIComponent(TAG)}`;
-          const prerelease = /^0\.|-/.test(VERSION);
-          const icon = "assets/icons/icon-256.png";
-          const image = IMAGE || (fs.existsSync(icon) ? `https://raw.githubusercontent.com/${REPOSITORY}/${COMMIT}/${icon}` : "");
-          const more = `\n\n[Alle Änderungen](${releaseUrl})`;
-          const description = notes.length > 4000 ? `${notes.slice(0, 4000 - more.length).replace(/\n[^\n]*$/, "")}\n…${more}` : notes;
-          const fields = [
-            { name: "Download", value: `[GitHub Release](${releaseUrl})`, inline: true },
-            ...(PAGE ? [{ name: "Projektseite", value: `[ckass.de](https://ckass.de/${PAGE}/de/)`, inline: true }] : []),
-            { name: "Quellcode", value: `[GitHub](${repoUrl})`, inline: true },
-          ];
-          const role = prerelease ? PRERELEASE_ROLE : RELEASE_ROLE;
-          const payload = {
-            content: role ? `<@&${role}>` : "",
-            allowed_mentions: { parse: [], roles: role ? [role] : [] },
-            embeds: [
-              {
-                title: prerelease ? `${TITLE} (Vorabversion)` : TITLE,
-                url: releaseUrl,
-                description: description || "Keine Änderungen eingetragen.",
-                color: 0x2f6b4e,
-                fields,
-                ...(image ? { thumbnail: { url: image } } : {}),
-                footer: { text: REPOSITORY },
-                timestamp: new Date().toISOString(),
-              },
-            ],
-          };
-          fs.writeFileSync(path.join(RUNNER_TEMP, "discord.json"), JSON.stringify(payload));
-          EOF
+          python3 .shared/scripts/release.py discord \
+            --repository "$REPOSITORY" \
+            --title "$TITLE" \
+            --version "$VERSION" \
+            --tag "$TAG" \
+            --changelog "$CHANGELOG" \
+            --page "$PAGE" \
+            --image "$IMAGE" \
+            --commit "$(git rev-parse HEAD)" \
+            --release-role "$RELEASE_ROLE" \
+            --prerelease-role "$PRERELEASE_ROLE" \
+            --output "$RUNNER_TEMP/discord.json"
 
           if [ -z "$WEBHOOK" ]; then
             echo "::warning::The repository secret DISCORD_WEBHOOK is not set, so the release was not announced on Discord"
+            cat "$RUNNER_TEMP/discord.json"
             exit 0
           fi
           curl --fail-with-body --silent --show-error \
