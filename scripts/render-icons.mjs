@@ -9,6 +9,7 @@ import { deflateSync } from "node:zlib";
 
 const PNG_SIZES = [16, 32, 64, 80, 128, 256];
 const ICO_SIZES = [16, 20, 24, 32, 40, 48, 64, 80, 128, 256];
+// Smaller ICO entries stay bitmaps because older Windows components cannot read PNG entries.
 const ICO_PNG_MIN_SIZE = 256;
 const BROWSERS = [
   process.env.BROWSER,
@@ -58,6 +59,7 @@ function renderPixels(svg, sizes) {
   try {
     const page = join(directory, "render.html");
     writeFileSync(page, renderPage(svg, sizes));
+    // The virtual time budget lets the image load and draw before the DOM is dumped.
     const dom = execFileSync(findBrowser(), ["--headless=new", "--disable-gpu", "--no-first-run", `--user-data-dir=${join(directory, "profile")}`, "--virtual-time-budget=10000", "--dump-dom", pathToFileURL(page).href], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
     const json = /<pre id="out">([^<]*)<\/pre>/.exec(dom)?.[1];
     if (!json || json === "ERROR") throw new Error("The browser could not render the SVG");
@@ -103,6 +105,7 @@ export function encodePng(size, rgba) {
 // ICO
 
 export function encodeBitmap(size, rgba) {
+  // ICO bitmaps are BGRA, stored bottom-up, and count the trailing AND mask in their height.
   const maskRow = Math.ceil(size / 32) * 4;
   const image = Buffer.alloc(40 + size * size * 4 + maskRow * size);
   image.writeUInt32LE(40, 0);
@@ -128,6 +131,7 @@ export function encodeIco(images) {
   let offset = header.length;
   images.forEach(({ size, data }, index) => {
     const entry = 6 + index * 16;
+    // A size byte of 0 means 256 pixels.
     header[entry] = size >= 256 ? 0 : size;
     header[entry + 1] = size >= 256 ? 0 : size;
     header.writeUInt16LE(1, entry + 4);

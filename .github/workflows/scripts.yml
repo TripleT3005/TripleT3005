@@ -1,0 +1,79 @@
+name: Scripts
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/scripts.yml
+      - scripts/*.mjs
+      - package.json
+      - package-lock.json
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/scripts.yml
+      - scripts/*.mjs
+      - package.json
+      - package-lock.json
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scripts-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  render-icons:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+
+      - name: Check syntax
+        shell: bash
+        run: for script in scripts/*.mjs; do node --check "$script"; done
+
+      - name: Test encoders
+        run: node --test scripts/render-icons.test.mjs
+
+      - name: Render a sample icon
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/icons"
+          printf '%s' '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="3" fill="#2F6B4E"/></svg>' > "$RUNNER_TEMP/icons/icon.svg"
+          node scripts/render-icons.mjs "$RUNNER_TEMP/icons"
+          for size in 16 32 64 80 128 256; do test -s "$RUNNER_TEMP/icons/icon-$size.png"; done
+          test -s "$RUNNER_TEMP/icons/icon.ico"
+
+  language-stats:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - run: npm ci
+
+      - name: Generate cards from public repositories
+        run: |
+          node scripts/language-stats.mjs "$RUNNER_TEMP/stats"
+          test -s "$RUNNER_TEMP/stats/languages-light.svg"
+          test -s "$RUNNER_TEMP/stats/languages-dark.svg"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
