@@ -1,0 +1,46 @@
+name: Dependency updates
+description: Check that the changelog section of a version mentions every Dependabot update of shipped Rust crates since the last release.
+
+inputs:
+  version:
+    description: Version whose changelog section is checked
+    required: true
+  repository:
+    description: Git repository of the program
+    default: .
+  manifest-path:
+    description: Cargo.toml of the program, relative to the repository
+    default: Cargo.toml
+  platforms:
+    description: Target triples, one per line
+    default: ""
+  changelog:
+    description: Changelog file, relative to the repository
+    default: CHANGELOG.md
+  tag-pattern:
+    description: Release tags to start from
+    default: v*
+
+runs:
+  using: composite
+  steps:
+    - name: Check Dependabot updates in the changelog
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        REPOSITORY: ${{ inputs.repository }}
+        MANIFEST_PATH: ${{ inputs.manifest-path }}
+        PLATFORMS: ${{ inputs.platforms }}
+        CHANGELOG: ${{ inputs.changelog }}
+        TAG_PATTERN: ${{ inputs.tag-pattern }}
+      run: |
+        arguments=(--check "$VERSION" --repository "$REPOSITORY" --manifest-path "$MANIFEST_PATH" --changelog "$CHANGELOG" --tag-pattern "$TAG_PATTERN")
+        while IFS= read -r platform; do
+          if [ -n "$platform" ]; then arguments+=(--platform "$platform"); fi
+        done <<< "$PLATFORMS"
+        python=python
+        if python3 --version > /dev/null 2>&1; then python=python3; fi
+        if ! "$python" "$GITHUB_ACTION_PATH/../../scripts/dependency_updates.py" "${arguments[@]}"; then
+          echo "::error::$CHANGELOG does not mention every Dependabot update since the last release; add them to the section for $VERSION"
+          exit 1
+        fi

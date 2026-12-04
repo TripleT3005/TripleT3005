@@ -1,0 +1,70 @@
+name: Shared actions
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/shared-actions.yml
+      - actions/**
+      - scripts/*.py
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/shared-actions.yml
+      - actions/**
+      - scripts/*.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shared-actions-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+
+      - name: Test scripts
+        shell: bash
+        run: |
+          python=python
+          if python3 --version > /dev/null 2>&1; then python=python3; fi
+          "$python" -m unittest discover -s scripts
+
+      - name: Create a sample crate
+        shell: bash
+        run: |
+          cargo new --quiet --vcs none sample
+          cd sample
+          git init --quiet
+          git -c user.name=ci -c user.email=ci@example.invalid commit --quiet --allow-empty -m "Initial commit"
+
+      - name: Check the licenses of the sample crate
+        uses: ./actions/third-party-licenses
+        with:
+          manifest-path: sample/Cargo.toml
+          platforms: |
+            x86_64-pc-windows-msvc
+            x86_64-unknown-linux-gnu
+          rust-std: "true"
+          title: Sample
+          output: sample/THIRD-PARTY-LICENSES.txt
+
+      - name: Verify the license file
+        shell: bash
+        run: grep -q "Sample" sample/THIRD-PARTY-LICENSES.txt
+
+      - name: Check the changelog of the sample crate
+        uses: ./actions/dependency-updates
+        with:
+          version: 0.1.0
+          repository: sample
+          platforms: x86_64-pc-windows-msvc
