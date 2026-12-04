@@ -20,6 +20,9 @@ inputs:
   output:
     description: File to write the collected licenses to; without it only the check runs
     default: ""
+  project-license:
+    description: SPDX identifier of the program's own license; the check fails for a license without a compatibility list
+    default: MIT
   license-dir:
     description: Folder with license and notice texts named PACKAGE.*, for packages that do not ship them
     default: ""
@@ -42,6 +45,7 @@ runs:
         ECOSYSTEM: ${{ inputs.ecosystem }}
         MANIFEST_PATH: ${{ inputs.manifest-path }}
         LICENSE_DIR: ${{ inputs.license-dir }}
+        PROJECT_LICENSE: ${{ inputs.project-license }}
         PLATFORMS: ${{ inputs.platforms }}
         RUST_STD: ${{ inputs.rust-std }}
         TITLE: ${{ inputs.title }}
@@ -50,7 +54,7 @@ runs:
         SOURCE_NOTES: ${{ inputs.source-notes }}
         APPEND: ${{ inputs.append }}
       run: |
-        arguments=(--ecosystem "$ECOSYSTEM")
+        arguments=(--ecosystem "$ECOSYSTEM" --project-license "$PROJECT_LICENSE")
         if [ -n "$MANIFEST_PATH" ]; then arguments+=(--manifest-path "$MANIFEST_PATH"); fi
         if [ -n "$LICENSE_DIR" ]; then arguments+=(--license-dir "$LICENSE_DIR"); fi
         add_lines() {
