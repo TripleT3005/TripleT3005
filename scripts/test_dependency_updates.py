@@ -97,6 +97,11 @@ class ShippedUpdatesTests(unittest.TestCase):
         result = updates.shipped_updates(collected, [package("ureq", "3.5.1"), package("libc", "0.2.180")])
         self.assertEqual(result, [updates.Update("ureq", "3.5.1")])
 
+    def test_matches_package_names_case_insensitively(self):
+        collected = updates.collect_updates([UREQ_MESSAGE.replace("ureq", "pdfpig")])
+        result = updates.shipped_updates(collected, [package("PdfPig", "3.5.1")])
+        self.assertEqual(result, [updates.Update("PdfPig", "3.5.1")])
+
     def test_uses_locked_version_after_manual_update(self):
         collected = updates.collect_updates([UREQ_MESSAGE])
         result = updates.shipped_updates(collected, [package("ureq", "3.7.0")])
@@ -159,6 +164,12 @@ class GitTests(unittest.TestCase):
         self.assertEqual(updates.latest_tag("v*", self.path), "v1.0.0")
         messages = updates.dependabot_messages("v1.0.0", "app/Cargo.lock", self.path)
         self.assertEqual(list(updates.collect_updates(messages)), ["ureq"])
+
+    def test_reads_all_dependabot_commits_without_lockfile(self):
+        self.commit(UREQ_MESSAGE, "dependabot[bot]", "lock 2")
+        self.commit(UREQ_MESSAGE.replace("ureq", "toml"), "dependabot[bot]", "project", path="App.csproj")
+        messages = updates.dependabot_messages("v1.0.0", cwd=self.path)
+        self.assertEqual(sorted(updates.collect_updates(messages)), ["toml", "ureq"])
 
     def test_matches_tag_pattern(self):
         self.commit("Firmware", "Someone", "lock 2", tag="firmware-v2.0.0")

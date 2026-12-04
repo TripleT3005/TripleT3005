@@ -16,6 +16,10 @@ on:
 permissions:
   contents: read
 
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+
 concurrency:
   group: shared-actions-${{ github.ref }}
   cancel-in-progress: true
@@ -73,3 +77,32 @@ jobs:
           version: 0.1.0
           repository: sample
           platforms: x86_64-pc-windows-msvc
+
+      - name: Create a sample .NET project
+        shell: bash
+        run: |
+          dotnet new console --output nuget-sample --name NuGetSample
+          dotnet add nuget-sample/NuGetSample.csproj package Newtonsoft.Json --version 13.0.3
+          cd nuget-sample
+          git init --quiet
+          git -c user.name=ci -c user.email=ci@example.invalid commit --quiet --allow-empty -m "Initial commit"
+
+      - name: Check the licenses of the sample project
+        uses: ./actions/third-party-licenses
+        with:
+          ecosystem: nuget
+          manifest-path: nuget-sample/NuGetSample.csproj
+          title: NuGet sample
+          output: nuget-sample/THIRD-PARTY-LICENSES.txt
+
+      - name: Verify the NuGet license file
+        shell: bash
+        run: grep -q "Newtonsoft.Json 13.0.3" nuget-sample/THIRD-PARTY-LICENSES.txt
+
+      - name: Check the changelog of the sample project
+        uses: ./actions/dependency-updates
+        with:
+          version: 0.1.0
+          ecosystem: nuget
+          repository: nuget-sample
+          manifest-path: NuGetSample.csproj

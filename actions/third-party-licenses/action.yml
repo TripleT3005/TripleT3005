@@ -1,12 +1,15 @@
 name: Third-party licenses
-description: Check the licenses of the Rust crates a program ships and optionally write them to a file.
+description: Check the licenses of the Rust crates or NuGet packages a program ships and optionally write them to a file.
 
 inputs:
+  ecosystem:
+    description: Package ecosystem, cargo or nuget
+    default: cargo
   manifest-path:
-    description: Cargo.toml of the program
-    default: Cargo.toml
+    description: Cargo.toml (default for cargo) or the .csproj of the program (required for nuget)
+    default: ""
   platforms:
-    description: Target triples, one per line
+    description: Target triples (cargo) or runtime identifiers (nuget), one per line
     default: ""
   rust-std:
     description: Include the Rust standard library
@@ -16,6 +19,9 @@ inputs:
     default: ""
   output:
     description: File to write the collected licenses to; without it only the check runs
+    default: ""
+  license-dir:
+    description: Folder with license and notice texts named PACKAGE.*, for packages that do not ship them
     default: ""
   notice-files:
     description: Extra notice files inside a crate as CRATE=PATH, one per line
@@ -33,7 +39,9 @@ runs:
     - name: Check third-party licenses
       shell: bash
       env:
+        ECOSYSTEM: ${{ inputs.ecosystem }}
         MANIFEST_PATH: ${{ inputs.manifest-path }}
+        LICENSE_DIR: ${{ inputs.license-dir }}
         PLATFORMS: ${{ inputs.platforms }}
         RUST_STD: ${{ inputs.rust-std }}
         TITLE: ${{ inputs.title }}
@@ -42,7 +50,9 @@ runs:
         SOURCE_NOTES: ${{ inputs.source-notes }}
         APPEND: ${{ inputs.append }}
       run: |
-        arguments=(--manifest-path "$MANIFEST_PATH")
+        arguments=(--ecosystem "$ECOSYSTEM")
+        if [ -n "$MANIFEST_PATH" ]; then arguments+=(--manifest-path "$MANIFEST_PATH"); fi
+        if [ -n "$LICENSE_DIR" ]; then arguments+=(--license-dir "$LICENSE_DIR"); fi
         add_lines() {
           while IFS= read -r line; do
             if [ -n "$line" ]; then arguments+=("$1" "$line"); fi
