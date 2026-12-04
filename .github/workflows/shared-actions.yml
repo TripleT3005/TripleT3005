@@ -64,6 +64,7 @@ jobs:
             x86_64-pc-windows-msvc
             x86_64-unknown-linux-gnu
           rust-std: "true"
+          project-license: GPL-3.0-or-later
           title: Sample
           output: sample/THIRD-PARTY-LICENSES.txt
 

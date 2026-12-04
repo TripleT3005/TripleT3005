@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import subprocess
 import tempfile
@@ -54,6 +56,31 @@ class ChooseLicensesTests(unittest.TestCase):
     def test_rejects_malformed_expression(self):
         with self.assertRaises(licenses.LicenseError):
             licenses.choose_licenses("(MIT OR Apache-2.0")
+
+    def test_uses_allowed_list_of_project(self):
+        self.assertEqual(licenses.choose_licenses("Apache-2.0 OR GPL-2.0-only", ["GPL-2.0-only"]), ["GPL-2.0-only"])
+        with self.assertRaises(licenses.LicenseError):
+            licenses.choose_licenses("Apache-2.0", ["MIT"])
+
+
+# Project licenses
+class ProjectLicenseTests(unittest.TestCase):
+    def test_knows_permissive_and_gpl3_projects(self):
+        for project_license in ["MIT", "Apache-2.0", "BSD-3-Clause", "GPL-3.0-or-later"]:
+            with self.subTest(project_license=project_license):
+                self.assertIn("Apache-2.0", licenses.allowed_licenses(project_license))
+
+    def test_rejects_project_license_without_list(self):
+        for project_license in ["GPL-2.0-only", "LicenseRef-Proprietary"]:
+            with self.subTest(project_license=project_license), self.assertRaises(licenses.LicenseError):
+                licenses.allowed_licenses(project_license)
+
+    def test_main_fails_for_unknown_project_license(self):
+        with mock.patch.object(licenses, "shipped_packages") as shipped, contextlib.redirect_stderr(io.StringIO()) as errors:
+            result = licenses.main(["--project-license", "GPL-2.0-only"])
+        self.assertEqual(result, 1)
+        shipped.assert_not_called()
+        self.assertIn("GPL-2.0-only", errors.getvalue())
 
 
 # Sections

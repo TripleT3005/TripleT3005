@@ -9,7 +9,7 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 # Constants
-ALLOWED_LICENSES = [
+PERMISSIVE_LICENSES = [
     "MIT",
     "Apache-2.0",
     "Apache-2.0 WITH LLVM-exception",
@@ -26,6 +26,14 @@ ALLOWED_LICENSES = [
     "CDLA-Permissive-2.0",
     "MPL-2.0",
 ]
+
+# Licenses that a program under the key may ship, in order of preference when a package offers a choice.
+# Every permissive entry is also compatible with GPL-3.0; GPL-2.0 would exclude Apache-2.0, so it has no entry yet.
+ALLOWED_BY_PROJECT_LICENSE = dict.fromkeys(
+    ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Zlib", "GPL-3.0-only", "GPL-3.0-or-later"],
+    PERMISSIVE_LICENSES,
+)
+DEFAULT_PROJECT_LICENSE = "MIT"
 
 CONTENT_MARKERS = [
     ("Apache-2.0", "Apache License"),
@@ -180,10 +188,18 @@ def parse_expression(expression):
     return node
 
 
-def choose_licenses(expression):
+def allowed_licenses(project_license):
+    try:
+        return ALLOWED_BY_PROJECT_LICENSE[project_license]
+    except KeyError:
+        known = ", ".join(ALLOWED_BY_PROJECT_LICENSE)
+        raise LicenseError(f"No compatibility list for the project license {project_license}; known: {known}") from None
+
+
+def choose_licenses(expression, allowed=PERMISSIVE_LICENSES):
     def choose(node):
         if isinstance(node, str):
-            return [node] if node in ALLOWED_LICENSES else None
+            return [node] if node in allowed else None
         operator, children = node
         if operator == "AND":
             chosen = []
@@ -196,7 +212,7 @@ def choose_licenses(expression):
         candidates = [choice for choice in (choose(child) for child in children) if choice is not None]
         if not candidates:
             return None
-        return min(candidates, key=lambda choice: max(ALLOWED_LICENSES.index(item) for item in choice))
+        return min(candidates, key=lambda choice: max(allowed.index(item) for item in choice))
 
     chosen = choose(parse_expression(expression))
     if chosen is None:
@@ -432,7 +448,7 @@ def rust_std_package():
     )
 
 
-def build_sections(packages, notice_paths=None):
+def build_sections(packages, notice_paths=None, allowed=PERMISSIVE_LICENSES):
     notice_paths = notice_paths or {}
     sections = {}
     errors = []
@@ -442,7 +458,7 @@ def build_sections(packages, notice_paths=None):
             errors.append(f"{package.name} {package.version}: no license declared")
             continue
         try:
-            chosen = choose_licenses(package.license)
+            chosen = choose_licenses(package.license, allowed)
             notices = [read_text(notice) for notice in notice_files(package, notice_paths.get(package.name, ()))]
         except LicenseError as error:
             errors.append(f"{package.name} {package.version}: {error}")
@@ -472,7 +488,7 @@ def build_sections(packages, notice_paths=None):
         raise LicenseError("\n".join(errors))
     for section in sections.values():
         section.packages.sort(key=lambda package: (package.name, package.version))
-    return sorted(sections.values(), key=lambda section: (ALLOWED_LICENSES.index(section.license), section.packages[0].name))
+    return sorted(sections.values(), key=lambda section: (allowed.index(section.license), section.packages[0].name))
 
 
 def package_label(package):
@@ -516,6 +532,11 @@ def main(arguments=None):
     parser.add_argument("--manifest-path", type=Path, help="Cargo.toml (default) or the .csproj of the program")
     parser.add_argument("--license-dir", type=Path, help="Folder with license and notice texts named <package>.*")
     parser.add_argument("--platform", action="append", default=[])
+    parser.add_argument(
+        "--project-license",
+        default=DEFAULT_PROJECT_LICENSE,
+        help=f"SPDX identifier of the program's own license (default: {DEFAULT_PROJECT_LICENSE})",
+    )
     parser.add_argument("--title", default="This program")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--rust-std", action="store_true")
@@ -532,11 +553,12 @@ def main(arguments=None):
         name, relative = notice.split("=", 1)
         notice_paths.setdefault(name, []).append(relative)
     try:
+        allowed = allowed_licenses(options.project_license)
         packages = shipped_packages(options.ecosystem, manifest_for(options.ecosystem, options.manifest_path), options.platform)
         if options.rust_std:
             packages.append(rust_std_package())
         attach_stored_files(packages, options.license_dir)
-        sections = build_sections(packages, notice_paths)
+        sections = build_sections(packages, notice_paths, allowed)
     except LicenseError as error:
         print(f"License check failed:\n{error}", file=sys.stderr)
         return 1
