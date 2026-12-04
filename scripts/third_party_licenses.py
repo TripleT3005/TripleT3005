@@ -317,7 +317,8 @@ def runtime_packages(metadata):
 
 # NuGet
 def nuget_assets(manifest_path):
-    command = ["dotnet", "restore", str(manifest_path)]
+    # Lets Linux and macOS runners restore WPF and Windows Forms projects; Windows ignores it.
+    command = ["dotnet", "restore", str(manifest_path), "-p:EnableWindowsTargeting=true"]
     if (manifest_path.parent / "packages.lock.json").is_file():
         command.append("--locked-mode")
     result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8")
