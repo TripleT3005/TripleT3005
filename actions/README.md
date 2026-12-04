@@ -79,7 +79,7 @@ Adds a `.sha256` file for every release file, takes the release notes from the c
     dry-run: ${{ github.event_name == 'pull_request' }}
 ```
 
-Further inputs: `title` (default: the tag), `changelog`, `extra-notes` and `latest`.
+Further inputs: `title` (default: the tag), `changelog`, `extra-notes` and `latest` (pre-releases are never marked as the latest release).
 
 ### Changes
 
@@ -162,7 +162,7 @@ Legt zu jeder Release-Datei eine `.sha256`-Datei an, übernimmt die Release-Noti
     dry-run: ${{ github.event_name == 'pull_request' }}
 ```
 
-Weitere Eingaben: `title` (Standard: der Tag), `changelog`, `extra-notes` und `latest`.
+Weitere Eingaben: `title` (Standard: der Tag), `changelog`, `extra-notes` und `latest` (Vorabversionen werden nie als neuestes Release markiert).
 
 ### Änderungen
 

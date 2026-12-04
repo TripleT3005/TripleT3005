@@ -1,9 +1,11 @@
 import contextlib
 import io
+import json
+import subprocess
 import tempfile
 import unittest
-from unittest import mock
 from pathlib import Path
+from unittest import mock
 
 import third_party_licenses as licenses
 
@@ -221,6 +223,20 @@ class NuGetTests(unittest.TestCase):
         self.assertEqual(len(licenses.selected_targets(assets, [])), 2)
         with self.assertRaises(licenses.LicenseError):
             licenses.selected_targets(assets, ["linux-x64"])
+
+    def test_restores_windows_projects_on_every_platform(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manifest = Path(directory) / "App.csproj"
+            (Path(directory) / "packages.lock.json").write_text("{}", encoding="utf-8")
+            (Path(directory) / "obj").mkdir()
+            (Path(directory) / "obj" / "project.assets.json").write_text(json.dumps({"targets": {}}), encoding="utf-8")
+            completed = subprocess.CompletedProcess([], 0, "", "")
+            with mock.patch.object(licenses.subprocess, "run", return_value=completed) as run:
+                licenses.nuget_assets(manifest)
+        self.assertEqual(
+            run.call_args.args[0],
+            ["dotnet", "restore", str(manifest), "-p:EnableWindowsTargeting=true", "--locked-mode"],
+        )
 
     def test_requires_manifest_for_nuget(self):
         self.assertEqual(licenses.manifest_for("cargo", None), Path("Cargo.toml"))
