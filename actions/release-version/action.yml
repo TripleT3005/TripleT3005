@@ -1,0 +1,50 @@
+name: Release version
+description: Read the version of a program, check that the newest changelog section matches it and find out whether it is released already.
+
+inputs:
+  manifest-path:
+    description: Cargo.toml, package.json, a project file or a .props file with the version
+    default: Cargo.toml
+  changelog:
+    description: Changelog file
+    default: CHANGELOG.md
+  tag-prefix:
+    description: Prefix of the release tag
+    default: v
+  token:
+    description: Token used to look up the release
+    default: ${{ github.token }}
+
+outputs:
+  version:
+    description: Version from the manifest
+    value: ${{ steps.version.outputs.version }}
+  tag:
+    description: Tag prefix and version
+    value: ${{ steps.version.outputs.tag }}
+  exists:
+    description: true if a release with this tag exists
+    value: ${{ steps.version.outputs.exists }}
+  prerelease:
+    description: true for 0.x versions and versions with a suffix such as -beta.1
+    value: ${{ steps.version.outputs.prerelease }}
+
+runs:
+  using: composite
+  steps:
+    - name: Read version and check changelog
+      id: version
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        MANIFEST_PATH: ${{ inputs.manifest-path }}
+        CHANGELOG: ${{ inputs.changelog }}
+        TAG_PREFIX: ${{ inputs.tag-prefix }}
+      run: |
+        python=python
+        if python3 --version > /dev/null 2>&1; then python=python3; fi
+        "$python" "$GITHUB_ACTION_PATH/../../scripts/release.py" version \
+          --manifest-path "$MANIFEST_PATH" \
+          --changelog "$CHANGELOG" \
+          --tag-prefix "$TAG_PREFIX" \
+          --repository "$GITHUB_REPOSITORY"

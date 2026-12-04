@@ -1,0 +1,125 @@
+name: Publish release
+description: Create a GitHub release with SHA-256 files, notes from the changelog, build provenance and VirusTotal scan links.
+
+inputs:
+  version:
+    description: Version whose changelog section becomes the release notes
+    required: true
+  tag:
+    description: Release tag
+    required: true
+  title:
+    description: Release title; defaults to the tag
+    default: ""
+  files:
+    description: Files or glob patterns to publish, one per line; a .sha256 file is added for each
+    required: true
+  changelog:
+    description: Changelog file
+    default: CHANGELOG.md
+  extra-notes:
+    description: Text appended to the release notes
+    default: ""
+  latest:
+    description: Mark the release as the latest one
+    default: "true"
+  vt-api-key:
+    description: VirusTotal API key; without it the scan is skipped with a warning
+    default: ""
+  token:
+    description: Token with contents write access
+    default: ${{ github.token }}
+  dry-run:
+    description: Prepare files and notes but publish nothing, for pull requests
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Prepare files and notes
+      id: prepare
+      shell: bash
+      env:
+        FILES: ${{ inputs.files }}
+        VERSION: ${{ inputs.version }}
+        CHANGELOG: ${{ inputs.changelog }}
+        EXTRA_NOTES: ${{ inputs.extra-notes }}
+      run: |
+        shopt -s nullglob
+        python=python
+        if python3 --version > /dev/null 2>&1; then python=python3; fi
+        list="$RUNNER_TEMP/release-files.txt"
+        : > "$list"
+        while IFS= read -r pattern; do
+          if [ -z "$pattern" ]; then continue; fi
+          matches=($pattern)
+          if [ ${#matches[@]} -eq 0 ]; then
+            echo "::error::No file matches $pattern"
+            exit 1
+          fi
+          for file in "${matches[@]}"; do
+            case "$file" in *.sha256) continue ;; esac
+            (cd "$(dirname "$file")" && sha256sum --binary "$(basename "$file")" > "$(basename "$file").sha256")
+            printf '%s\n' "$file" >> "$list"
+          done
+        done <<< "$FILES"
+        cat "$list"
+        "$python" "$GITHUB_ACTION_PATH/../../scripts/release.py" notes \
+          --version "$VERSION" --changelog "$CHANGELOG" --extra "$EXTRA_NOTES" --output "$RUNNER_TEMP/release-notes.md"
+        echo "list=$list" >> "$GITHUB_OUTPUT"
+
+    - name: Attest build provenance
+      if: inputs.dry-run != 'true' && !github.event.repository.private
+      uses: actions/attest-build-provenance@v4
+      with:
+        subject-path: ${{ inputs.files }}
+
+    - name: Create release
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        VT_API_KEY: ${{ inputs.vt-api-key }}
+        TAG: ${{ inputs.tag }}
+        VERSION: ${{ inputs.version }}
+        TITLE: ${{ inputs.title || inputs.tag }}
+        LATEST: ${{ inputs.latest }}
+        DRY_RUN: ${{ inputs.dry-run }}
+        LIST: ${{ steps.prepare.outputs.list }}
+      run: |
+        python=python
+        if python3 --version > /dev/null 2>&1; then python=python3; fi
+        mapfile -t files < "$LIST"
+        uploads=()
+        for file in "${files[@]}"; do uploads+=("$file" "$file.sha256"); done
+        prerelease=()
+        case "$VERSION" in 0.*|*-*) prerelease=(--prerelease) ;; esac
+        notes="$RUNNER_TEMP/release-notes.md"
+
+        if [ "$DRY_RUN" = "true" ]; then
+          echo "Dry run: would create $TAG ($TITLE) ${prerelease[*]} with:"
+          printf '  %s\n' "${uploads[@]}"
+          cat "$notes"
+          exit 0
+        fi
+
+        gh release create "$TAG" "${uploads[@]}" \
+          --repo "$GITHUB_REPOSITORY" \
+          --target "$GITHUB_SHA" \
+          --title "$TITLE" \
+          --notes-file "$notes" \
+          --latest="$LATEST" \
+          "${prerelease[@]}"
+
+        if [ -z "$VT_API_KEY" ]; then
+          echo "::warning::The repository secret VT_API_KEY is not set, so $TAG has no VirusTotal scan"
+          exit 0
+        fi
+        for file in "${files[@]}"; do
+          curl --fail --silent --show-error \
+            --header "x-apikey: $VT_API_KEY" \
+            --form "file=@$file" \
+            https://www.virustotal.com/api/v3/files > /dev/null
+        done
+        "$python" "$GITHUB_ACTION_PATH/../../scripts/release.py" scan-notes \
+          --notes "$notes" --output "$RUNNER_TEMP/release-notes-scanned.md" "${files[@]}"
+        gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/release-notes-scanned.md"
