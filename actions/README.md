@@ -79,6 +79,24 @@ Adds a `.sha256` file for every release file, takes the release notes from the c
 
 Further inputs: `title` (default: the tag), `changelog`, `extra-notes` and `latest` (pre-releases are never marked as the latest release).
 
+### inno-setup
+
+Builds a Windows installer with Inno Setup 7 or 6 (installed with Chocolatey if the runner has neither), passes `version` as `AppVersion` and checks that every file in `check-files` has this product version. Runs on Windows runners only; outputs `compiler`.
+
+```yaml
+- uses: TripleT3005/TripleT3005/actions/inno-setup@main
+  with:
+    script: installer/TrayReveal.iss
+    version: ${{ needs.version.outputs.version }}
+    defines: |
+      AppUrl=https://github.com/TripleT3005/TrayReveal
+    check-files: |
+      dist/TrayReveal-${{ needs.version.outputs.version }}-windows-x64-setup.exe
+      target/release/trayreveal.exe
+```
+
+`defines` takes further preprocessor values as `NAME=VALUE`, one per line.
+
 ### Changes
 
 The projects use `@main`, so changes take effect everywhere at once. Keep inputs and behavior backward compatible.
@@ -159,6 +177,24 @@ Legt zu jeder Release-Datei eine `.sha256`-Datei an, übernimmt die Release-Noti
 ```
 
 Weitere Eingaben: `title` (Standard: der Tag), `changelog`, `extra-notes` und `latest` (Vorabversionen werden nie als neuestes Release markiert).
+
+### inno-setup
+
+Baut einen Windows-Installer mit Inno Setup 7 oder 6 (per Chocolatey installiert, wenn der Runner keins hat), übergibt `version` als `AppVersion` und prüft, dass jede Datei in `check-files` diese Produktversion trägt. Läuft nur auf Windows-Runnern; gibt `compiler` aus.
+
+```yaml
+- uses: TripleT3005/TripleT3005/actions/inno-setup@main
+  with:
+    script: installer/TrayReveal.iss
+    version: ${{ needs.version.outputs.version }}
+    defines: |
+      AppUrl=https://github.com/TripleT3005/TrayReveal
+    check-files: |
+      dist/TrayReveal-${{ needs.version.outputs.version }}-windows-x64-setup.exe
+      target/release/trayreveal.exe
+```
+
+`defines` nimmt weitere Präprozessor-Werte als `NAME=VALUE`, einen pro Zeile.
 
 ### Änderungen
 

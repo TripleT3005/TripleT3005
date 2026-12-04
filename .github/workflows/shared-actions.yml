@@ -162,3 +162,51 @@ jobs:
         shell: bash
         working-directory: sample
         run: sha256sum --check Cargo.toml.sha256 Cargo.lock.sha256
+
+      - name: Create a sample installer script
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          mkdir -p installer-sample
+          echo Sample > installer-sample/sample.txt
+          cat > installer-sample/Sample.iss <<'ISS'
+          #ifndef SampleUrl
+            #error Pass /DSampleUrl=...
+          #endif
+          [Setup]
+          AppName=Sample
+          AppVersion={#AppVersion}
+          AppPublisherURL={#SampleUrl}
+          VersionInfoVersion={#AppVersion}
+          DefaultDirName={autopf}\Sample
+          PrivilegesRequired=lowest
+          OutputDir=dist
+          OutputBaseFilename=Sample-{#AppVersion}-setup
+          [Files]
+          Source: "sample.txt"; DestDir: "{app}"
+          ISS
+
+      - name: Build the sample installer
+        if: runner.os == 'Windows'
+        uses: ./actions/inno-setup
+        with:
+          script: installer-sample/Sample.iss
+          version: 1.2.3
+          defines: SampleUrl=https://example.invalid/sample
+          check-files: installer-sample/dist/Sample-1.2.3-setup.exe
+
+      - name: Check a wrong product version
+        id: wrong-version
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        uses: ./actions/inno-setup
+        with:
+          script: installer-sample/Sample.iss
+          version: 1.2.4
+          defines: SampleUrl=https://example.invalid/sample
+          check-files: installer-sample/dist/Sample-1.2.3-setup.exe
+
+      - name: Verify that the wrong version failed
+        if: runner.os == 'Windows'
+        shell: bash
+        run: test "${{ steps.wrong-version.outcome }}" = failure

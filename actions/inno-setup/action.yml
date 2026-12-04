@@ -1,0 +1,88 @@
+name: Inno Setup
+description: Build a Windows installer with Inno Setup 6 or 7, installing it if needed, and check the product version of the built files.
+
+inputs:
+  script:
+    description: Inno Setup script (.iss)
+    required: true
+  version:
+    description: Version passed as /DAppVersion and expected in the product version of the files in check-files
+    required: true
+  defines:
+    description: Further preprocessor defines as NAME=VALUE, one per line
+    default: ""
+  check-files:
+    description: Files whose product version must equal version, for example the installer and the program, one per line
+    default: ""
+
+outputs:
+  compiler:
+    description: Path of the Inno Setup compiler that was used
+    value: ${{ steps.build.outputs.compiler }}
+
+runs:
+  using: composite
+  steps:
+    - name: Build installer
+      id: build
+      shell: pwsh
+      env:
+        SCRIPT: ${{ inputs.script }}
+        VERSION: ${{ inputs.version }}
+        DEFINES: ${{ inputs.defines }}
+      run: |
+        if (-not $IsWindows) {
+          Write-Output "::error::Inno Setup needs a Windows runner"
+          exit 1
+        }
+        # Inno Setup 7 is 64-bit and installs to Program Files, Inno Setup 6 to Program Files (x86).
+        function Find-Compiler {
+          @(
+            (Join-Path $env:ProgramFiles "Inno Setup 7\ISCC.exe"),
+            (Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe")
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+        }
+        $compiler = Find-Compiler
+        if (-not $compiler) {
+          choco install innosetup --no-progress -y
+          $compiler = Find-Compiler
+        }
+        if (-not $compiler) {
+          Write-Output "::error::Inno Setup was not found after installing it"
+          exit 1
+        }
+        $arguments = @("/Qp", "/DAppVersion=$env:VERSION")
+        foreach ($define in $env:DEFINES -split "`n") {
+          $define = $define.Trim()
+          if ($define) { $arguments += "/D$define" }
+        }
+        & $compiler @arguments $env:SCRIPT
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        "compiler=$compiler" >> $env:GITHUB_OUTPUT
+
+    - name: Check product versions
+      if: inputs.check-files != ''
+      shell: pwsh
+      env:
+        VERSION: ${{ inputs.version }}
+        CHECK_FILES: ${{ inputs.check-files }}
+      run: |
+        $failed = $false
+        foreach ($file in $env:CHECK_FILES -split "`n") {
+          $file = $file.Trim()
+          if (-not $file) { continue }
+          if (-not (Test-Path $file)) {
+            Write-Output "::error::$file does not exist"
+            $failed = $true
+            continue
+          }
+          # .NET adds the commit as +SHA to the informational version.
+          $product = "$((Get-Item $file).VersionInfo.ProductVersion)".Split('+')[0].Trim()
+          if ($product -ne $env:VERSION) {
+            Write-Output "::error::$file has the product version '$product', expected $env:VERSION"
+            $failed = $true
+          } else {
+            Write-Output "$file has the product version $product"
+          }
+        }
+        if ($failed) { exit 1 }
