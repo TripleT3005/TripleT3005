@@ -1,0 +1,89 @@
+name: Linux packages
+description: Build a .deb and an .rpm from a staged file tree, fill in the version, size and linked libraries, and optionally check the newest glibc the binaries need.
+
+inputs:
+  name:
+    description: Package name, used for the file names
+    required: true
+  version:
+    description: Program version; a - becomes ~ so that pre-releases sort before the release
+    required: true
+  stage:
+    description: Folder with the files as installed, for example STAGE/usr/bin/NAME
+    required: true
+  control:
+    description: Template of the Debian control file
+    required: true
+  spec:
+    description: Template of the RPM spec file; its %install copies %{_sourcedir}/root
+    required: true
+  replacements:
+    description: Further placeholders as KEY=VALUE, replaced in both templates, one per line
+    default: ""
+  linked-binaries:
+    description: Binaries inside the stage whose libraries fill LINKED_LIBRARIES, one per line
+    default: ""
+  glibc-max:
+    description: Newest glibc version the packaged binaries may need; without it no check runs
+    default: ""
+  check-files:
+    description: Further ELF files for the glibc check, for example the binaries of a tar archive, one per line
+    default: ""
+  output:
+    description: Folder for the packages
+    default: dist
+
+outputs:
+  deb:
+    description: Path of the .deb
+    value: ${{ steps.build.outputs.deb }}
+  rpm:
+    description: Path of the .rpm
+    value: ${{ steps.build.outputs.rpm }}
+  package-version:
+    description: Version as written into the packages
+    value: ${{ steps.build.outputs.package-version }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install packaging tools
+      shell: bash
+      run: |
+        missing=()
+        for tool in dpkg-deb:dpkg-dev dpkg-shlibdeps:dpkg-dev rpmbuild:rpm rpm2cpio:rpm2cpio cpio:cpio objdump:binutils python3:python3; do
+          command -v "${tool%%:*}" > /dev/null || missing+=("${tool##*:}")
+        done
+        if [ "${#missing[@]}" -gt 0 ]; then
+          sudo=""
+          if [ "$(id -u)" -ne 0 ]; then sudo=sudo; fi
+          $sudo apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive $sudo apt-get install -y -qq --no-install-recommends "${missing[@]}" > /dev/null
+        fi
+
+    - name: Build Linux packages
+      id: build
+      shell: bash
+      env:
+        NAME: ${{ inputs.name }}
+        VERSION: ${{ inputs.version }}
+        STAGE: ${{ inputs.stage }}
+        CONTROL: ${{ inputs.control }}
+        SPEC: ${{ inputs.spec }}
+        REPLACEMENTS: ${{ inputs.replacements }}
+        LINKED_BINARIES: ${{ inputs.linked-binaries }}
+        GLIBC_MAX: ${{ inputs.glibc-max }}
+        CHECK_FILES: ${{ inputs.check-files }}
+        OUTPUT: ${{ inputs.output }}
+      run: |
+        arguments=(--name "$NAME" --version "$VERSION" --stage "$STAGE" --control "$CONTROL" --spec "$SPEC" --output "$OUTPUT")
+        add_lines() {
+          while IFS= read -r line; do
+            if [ -n "$line" ]; then arguments+=("$1" "$line"); fi
+          done <<< "$2"
+        }
+        add_lines --replace "$REPLACEMENTS"
+        add_lines --linked "$LINKED_BINARIES"
+        add_lines --check "$CHECK_FILES"
+        if [ -n "$GLIBC_MAX" ]; then arguments+=(--glibc-max "$GLIBC_MAX"); fi
+        python3 "$GITHUB_ACTION_PATH/../../scripts/linux_packages.py" "${arguments[@]}"

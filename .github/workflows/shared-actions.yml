@@ -164,6 +164,93 @@ jobs:
         working-directory: sample
         run: sha256sum --check Cargo.toml.sha256 Cargo.lock.sha256
 
+      - name: Stage a sample Linux package
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          cargo build --quiet --release --manifest-path sample/Cargo.toml
+          mkdir -p linux-sample/root/usr/bin
+          install -m 755 sample/target/release/sample linux-sample/root/usr/bin/sample
+          cat > linux-sample/control <<'CONTROL'
+          Package: sample
+          Version: APP_VERSION
+          Architecture: amd64
+          Maintainer: Sample <sample@example.invalid>
+          Installed-Size: INSTALLED_SIZE
+          Depends: LINKED_LIBRARIES
+          Homepage: APP_URL
+          Description: Sample package
+           Built by the linux-packages action.
+          CONTROL
+          cat > linux-sample/sample.spec <<'SPEC'
+          %global debug_package %{nil}
+          Name: sample
+          Version: APP_VERSION
+          Release: 1
+          Summary: Sample package
+          License: MIT
+          URL: APP_URL
+          %description
+          Built by the linux-packages action.
+          %install
+          cp -a %{_sourcedir}/root/. %{buildroot}/
+          %files
+          %{_bindir}/sample
+          SPEC
+          sed -i 's/^          //' linux-sample/control linux-sample/sample.spec
+
+      - name: Build the sample Linux packages
+        id: linux-packages
+        if: runner.os == 'Linux'
+        uses: ./actions/linux-packages
+        with:
+          name: sample
+          version: 1.2.3-beta.1
+          stage: linux-sample/root
+          control: linux-sample/control
+          spec: linux-sample/sample.spec
+          replacements: APP_URL=https://example.invalid/sample
+          linked-binaries: usr/bin/sample
+          glibc-max: "2.99"
+          check-files: sample/target/release/sample
+          output: linux-sample/dist
+
+      - name: Verify the sample Linux packages
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          DEB: ${{ steps.linux-packages.outputs.deb }}
+          RPM: ${{ steps.linux-packages.outputs.rpm }}
+          PACKAGE_VERSION: ${{ steps.linux-packages.outputs.package-version }}
+        run: |
+          test "$PACKAGE_VERSION" = "1.2.3~beta.1"
+          test "$(dpkg-deb --field "$DEB" Version)" = "1.2.3~beta.1"
+          dpkg-deb --field "$DEB" Depends | grep -q 'libc6 (>='
+          dpkg-deb --field "$DEB" Homepage | grep -qxF https://example.invalid/sample
+          test "$(rpm -qp --queryformat '%{VERSION}' "$RPM")" = "1.2.3~beta.1"
+          rpm -qlp "$RPM" | grep -qx /usr/bin/sample
+
+      - name: Check a glibc limit that is too old
+        id: old-glibc
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        uses: ./actions/linux-packages
+        with:
+          name: sample
+          version: 1.2.3
+          stage: linux-sample/root
+          control: linux-sample/control
+          spec: linux-sample/sample.spec
+          replacements: APP_URL=https://example.invalid/sample
+          linked-binaries: usr/bin/sample
+          glibc-max: "2.2"
+          output: linux-sample/old
+
+      - name: Verify that the old glibc limit failed
+        if: runner.os == 'Linux'
+        shell: bash
+        run: test "${{ steps.old-glibc.outcome }}" = failure
+
       - name: Create a sample installer script
         if: runner.os == 'Windows'
         shell: bash

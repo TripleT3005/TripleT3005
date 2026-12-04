@@ -99,6 +99,31 @@ Builds a Windows installer with Inno Setup 7 or 6 (the GitHub Windows images inc
 
 `defines` takes further preprocessor values as `NAME=VALUE`, one per line.
 
+### linux-packages
+
+Builds a `.deb` and an `.rpm` from a folder that holds the files as installed (`STAGE/usr/bin/…`). The project stages its own files and keeps its own templates. `installer/linux/control` and the spec file use the placeholders `APP_VERSION`, `INSTALLED_SIZE` (deb only) and, with `linked-binaries`, `LINKED_LIBRARIES` (from `dpkg-shlibdeps`). The spec's `%install` copies `%{_sourcedir}/root`. A `-` in the version becomes `~`, so that pre-releases sort before the release. With `glibc-max`, every ELF file in both packages and in `check-files` must not need a newer glibc, and neither may the `.deb` dependency on `libc6` or the `.rpm` requirements. Missing tools (dpkg-dev, rpm, cpio, binutils) are installed with apt. Outputs `deb`, `rpm` and `package-version`.
+
+```yaml
+- id: linux-packages
+  uses: TripleT3005/TripleT3005/actions/linux-packages@main
+  with:
+    name: hoplix
+    version: ${{ needs.version.outputs.version }}
+    stage: ${{ runner.temp }}/package/root
+    control: installer/linux/control
+    spec: installer/linux/hoplix.spec
+    replacements: APP_URL=${{ env.REPOSITORY_URL }}
+    linked-binaries: |
+      usr/bin/hoplix
+      usr/bin/hoplix-cli
+    glibc-max: "2.35"
+    check-files: |
+      target/release/hoplix
+      target/release/hoplix-cli
+```
+
+`replacements` takes further placeholders as `KEY=VALUE`, one per line. The glibc limit only holds if the program is built on a system with that glibc, for example in an `ubuntu:22.04` container.
+
 ### Changes
 
 The projects use `@main`, so changes take effect everywhere at once. Keep inputs and behavior backward compatible.
@@ -199,6 +224,31 @@ Baut einen Windows-Installer mit Inno Setup 7 oder 6 (die Windows-Images von Git
 ```
 
 `defines` nimmt weitere Präprozessor-Werte als `NAME=VALUE`, einen pro Zeile.
+
+### linux-packages
+
+Baut ein `.deb` und ein `.rpm` aus einem Ordner, der die Dateien wie installiert enthält (`STAGE/usr/bin/…`). Das Projekt legt seine Dateien selbst dort ab und behält seine Vorlagen. `installer/linux/control` und die Spec-Datei nutzen die Platzhalter `APP_VERSION`, `INSTALLED_SIZE` (nur deb) und, mit `linked-binaries`, `LINKED_LIBRARIES` (aus `dpkg-shlibdeps`). `%install` der Spec kopiert `%{_sourcedir}/root`. Ein `-` in der Version wird zu `~`, damit Vorabversionen vor dem Release einsortiert werden. Mit `glibc-max` darf keine ELF-Datei in beiden Paketen und in `check-files` eine neuere glibc brauchen, ebenso wenig die Abhängigkeit des `.deb` von `libc6` und die Anforderungen des `.rpm`. Fehlende Werkzeuge (dpkg-dev, rpm, cpio, binutils) werden per apt installiert. Gibt `deb`, `rpm` und `package-version` aus.
+
+```yaml
+- id: linux-packages
+  uses: TripleT3005/TripleT3005/actions/linux-packages@main
+  with:
+    name: hoplix
+    version: ${{ needs.version.outputs.version }}
+    stage: ${{ runner.temp }}/package/root
+    control: installer/linux/control
+    spec: installer/linux/hoplix.spec
+    replacements: APP_URL=${{ env.REPOSITORY_URL }}
+    linked-binaries: |
+      usr/bin/hoplix
+      usr/bin/hoplix-cli
+    glibc-max: "2.35"
+    check-files: |
+      target/release/hoplix
+      target/release/hoplix-cli
+```
+
+`replacements` nimmt weitere Platzhalter als `KEY=VALUE`, einen pro Zeile. Die glibc-Grenze hält nur, wenn das Programm auf einem System mit dieser glibc gebaut wird, etwa in einem `ubuntu:22.04`-Container.
 
 ### Änderungen
 
