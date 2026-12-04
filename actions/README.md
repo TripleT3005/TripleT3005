@@ -63,7 +63,7 @@ Further inputs: `changelog` and `tag-prefix` (default `v`, for example `firmware
 
 ### publish-release
 
-Adds a `.sha256` file for every release file, takes the release notes from the changelog section of `version`, creates a build provenance attestation (public repositories only, check with `gh attestation verify FILE --repo OWNER/NAME`), creates the release and adds VirusTotal scan links. Without `vt-api-key` the scan is skipped with a warning. With `dry-run: "true"` it only prepares files and notes, for pull requests. The job needs `contents: write`, `id-token: write` and `attestations: write`.
+Adds a `.sha256` file for every release file, takes the release notes from the changelog section of `version`, creates a build provenance attestation (public repositories only, check with `gh attestation verify FILE --repo OWNER/NAME`), creates the release and adds VirusTotal scan links (files over 32 MB go through the upload address VirusTotal hands out for them). Without `vt-api-key` the scan is skipped with a warning. With `dry-run: "true"` it only prepares files and notes, for pull requests. The job needs `contents: write`, `id-token: write` and `attestations: write`.
 
 ```yaml
 - uses: TripleT3005/TripleT3005/actions/publish-release@main
@@ -144,7 +144,7 @@ Weitere Eingaben: `changelog` und `tag-prefix` (Standard `v`, z. B. `firmware-v`
 
 ### publish-release
 
-Legt zu jeder Release-Datei eine `.sha256`-Datei an, übernimmt die Release-Notizen aus dem Changelog-Abschnitt von `version`, erstellt einen Herkunftsnachweis (nur bei öffentlichen Repositorys, prüfbar mit `gh attestation verify DATEI --repo OWNER/NAME`), erstellt das Release und ergänzt VirusTotal-Links. Ohne `vt-api-key` entfällt der Scan mit einer Warnung. Mit `dry-run: "true"` bereitet sie nur Dateien und Notizen vor, für Pull Requests. Der Job braucht `contents: write`, `id-token: write` und `attestations: write`.
+Legt zu jeder Release-Datei eine `.sha256`-Datei an, übernimmt die Release-Notizen aus dem Changelog-Abschnitt von `version`, erstellt einen Herkunftsnachweis (nur bei öffentlichen Repositorys, prüfbar mit `gh attestation verify DATEI --repo OWNER/NAME`), erstellt das Release und ergänzt VirusTotal-Links (Dateien über 32 MB über die Upload-Adresse, die VirusTotal dafür ausgibt). Ohne `vt-api-key` entfällt der Scan mit einer Warnung. Mit `dry-run: "true"` bereitet sie nur Dateien und Notizen vor, für Pull Requests. Der Job braucht `contents: write`, `id-token: write` und `attestations: write`.
 
 ```yaml
 - uses: TripleT3005/TripleT3005/actions/publish-release@main

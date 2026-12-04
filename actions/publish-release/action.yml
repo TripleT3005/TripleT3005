@@ -114,11 +114,19 @@ runs:
           echo "::warning::The repository secret VT_API_KEY is not set, so $TAG has no VirusTotal scan"
           exit 0
         fi
+        # VirusTotal accepts direct uploads up to 32 MB; larger files need a one-time upload address.
+        direct_limit=$((32 * 1024 * 1024))
         for file in "${files[@]}"; do
+          upload=https://www.virustotal.com/api/v3/files
+          if [ "$(wc -c < "$file")" -gt "$direct_limit" ]; then
+            upload=$(curl --fail --silent --show-error \
+              --header "x-apikey: $VT_API_KEY" \
+              https://www.virustotal.com/api/v3/files/upload_url | "$python" -c "import json, sys; print(json.load(sys.stdin)['data'])")
+          fi
           curl --fail --silent --show-error \
             --header "x-apikey: $VT_API_KEY" \
             --form "file=@$file" \
-            https://www.virustotal.com/api/v3/files > /dev/null
+            "$upload" > /dev/null
         done
         "$python" "$GITHUB_ACTION_PATH/../../scripts/release.py" scan-notes \
           --notes "$notes" --output "$RUNNER_TEMP/release-notes-scanned.md" "${files[@]}"
