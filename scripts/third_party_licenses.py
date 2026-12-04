@@ -298,6 +298,10 @@ def cargo_metadata(manifest_path, platforms):
     return json.loads(result.stdout)
 
 
+def is_proc_macro(package):
+    return any("proc-macro" in target.get("kind", []) for target in package.get("targets", []))
+
+
 def runtime_packages(metadata):
     nodes = {node["id"]: node for node in metadata["resolve"]["nodes"]}
     packages = {package["id"]: package for package in metadata["packages"]}
@@ -308,6 +312,9 @@ def runtime_packages(metadata):
         if package_id in seen:
             continue
         seen.add(package_id)
+        # A procedural macro runs in the compiler; its own dependencies never reach the program.
+        if package_id not in metadata["workspace_members"] and is_proc_macro(packages[package_id]):
+            continue
         for dependency in nodes[package_id]["deps"]:
             if any(kind["kind"] is None for kind in dependency["dep_kinds"]):
                 pending.append(dependency["pkg"])
