@@ -73,7 +73,6 @@ NO_NOTICE_LICENSES = {"0BSD", "BSL-1.0", "CC0-1.0", "Unlicense"}
 LICENSE_URL = "https://spdx.org/licenses/{license}.html"
 
 LICENSE_FILE_PATTERN = re.compile(r"^(licen[cs]e|copying|unlicense|copyright)", re.IGNORECASE)
-NOTICE_FILE_PATTERN = re.compile(r"^notice", re.IGNORECASE)
 
 MIT_TEMPLATE = """{copyright}
 
@@ -260,7 +259,7 @@ def notice_files(package, extra=()):
     files = [path for path in package.stored_files if is_notice(path)]
     if not package.directory.is_dir():
         return files
-    files.extend(path for path in sorted(package.directory.iterdir()) if path.is_file() and NOTICE_FILE_PATTERN.match(path.name))
+    files.extend(path for path in sorted(package.directory.iterdir()) if path.is_file() and is_notice(path))
     for relative in extra:
         path = package.directory / relative
         if not path.is_file():
@@ -472,7 +471,7 @@ def build_sections(packages, notice_paths=None, allowed=PERMISSIVE_LICENSES):
             section = sections.setdefault(key, Section(license=license_id, text=text))
             section.packages.append(package)
             for notice_text in notices:
-                if notice_text not in section.notices:
+                if notice_text != text and notice_text not in section.notices:
                     section.notices.append(notice_text)
     for package, license_id in missing:
         if license_id in NO_NOTICE_LICENSES:

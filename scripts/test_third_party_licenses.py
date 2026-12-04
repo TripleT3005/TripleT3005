@@ -126,6 +126,34 @@ class BuildSectionsTests(unittest.TestCase):
         sections = licenses.build_sections([package])
         self.assertEqual(sections[0].notices, ["Example notice\n"])
 
+    def test_includes_notice_files_with_notice_inside_name(self):
+        names = ["THIRDPARTYNOTICES", "NOTICES.md", "THIRD-PARTY-NOTICES.txt", "ThirdPartyNotices.txt"]
+        for name in names:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                package = make_package(directory, files={"LICENSE": MIT_TEXT, name: f"Notice from {name}\n"})
+                sections = licenses.build_sections([package])
+                self.assertEqual(sections[0].notices, [f"Notice from {name}\n"])
+
+    def test_lists_detected_notice_once_when_also_given_as_extra(self):
+        package = make_package(self.directory.name, files={"LICENSE": MIT_TEXT, "THIRDPARTYNOTICES": "Vendored code\n"})
+        for extra in (["THIRDPARTYNOTICES"], ["./THIRDPARTYNOTICES"]):
+            with self.subTest(extra=extra):
+                sections = licenses.build_sections([package], {"example": extra})
+                self.assertEqual(sections[0].notices, ["Vendored code\n"])
+
+    def test_ignores_notice_in_subfolder_and_unrelated_files(self):
+        package = make_package(self.directory.name, files={"LICENSE": MIT_TEXT, "README.md": "Readme\n"})
+        (package.directory / "docs").mkdir()
+        (package.directory / "docs" / "NOTICE").write_text("Nested notice\n", encoding="utf-8")
+        sections = licenses.build_sections([package])
+        self.assertEqual(sections[0].notices, [])
+
+    def test_skips_notice_that_repeats_license_text(self):
+        package = make_package(self.directory.name, files={"LICENSE-NOTICE": MIT_TEXT})
+        sections = licenses.build_sections([package])
+        self.assertIn("Copyright (c) Someone", sections[0].text)
+        self.assertEqual(sections[0].notices, [])
+
     def test_includes_extra_notice_file(self):
         package = make_package(self.directory.name, files={"LICENSE": MIT_TEXT})
         (package.directory / "vendor").mkdir()
@@ -242,6 +270,45 @@ class NuGetTests(unittest.TestCase):
         self.assertEqual(licenses.manifest_for("cargo", None), Path("Cargo.toml"))
         with self.assertRaises(licenses.LicenseError):
             licenses.manifest_for("nuget", None)
+
+
+# Cargo
+class CargoTests(unittest.TestCase):
+    def test_skips_notice_of_build_dependency(self):
+        with tempfile.TemporaryDirectory() as directory:
+            shipped = make_package(directory, "shipped", files={"LICENSE": MIT_TEXT, "THIRDPARTYNOTICES": "Shipped\n"})
+            build_only = make_package(directory, "build_only", files={"LICENSE": MIT_TEXT, "NOTICES.md": "Build\n"})
+
+            def crate(package):
+                return {
+                    "id": package.name,
+                    "name": package.name,
+                    "version": package.version,
+                    "license": package.license,
+                    "manifest_path": str(package.directory / "Cargo.toml"),
+                }
+
+            metadata = {
+                "workspace_members": ["app"],
+                "packages": [crate(shipped), crate(build_only)],
+                "resolve": {
+                    "nodes": [
+                        {
+                            "id": "app",
+                            "deps": [
+                                {"pkg": "shipped", "dep_kinds": [{"kind": None}]},
+                                {"pkg": "build_only", "dep_kinds": [{"kind": "build"}]},
+                            ],
+                        },
+                        {"id": "shipped", "deps": []},
+                        {"id": "build_only", "deps": []},
+                    ]
+                },
+            }
+            packages = licenses.runtime_packages(metadata)
+            [section] = licenses.build_sections(packages)
+        self.assertEqual([package.name for package in packages], ["shipped"])
+        self.assertEqual(section.notices, ["Shipped\n"])
 
 
 # Stored texts
