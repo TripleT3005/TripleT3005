@@ -81,7 +81,7 @@ Further inputs: `title` (default: the tag), `changelog`, `extra-notes` and `late
 
 ### inno-setup
 
-Builds a Windows installer with Inno Setup 7 or 6 (installed with Chocolatey if the runner has neither), passes `version` as `AppVersion` and checks that every file in `check-files` has this product version. Runs on Windows runners only; outputs `compiler`.
+Builds a Windows installer with Inno Setup 7 or 6 (the GitHub Windows images include Inno Setup 6; if a runner has neither, it is installed with Chocolatey, which GitHub preinstalls on its Windows runners), passes `version` as `AppVersion` and checks that every file in `check-files` has this product version. Runs on Windows runners only; outputs `compiler`.
 
 ```yaml
 - uses: TripleT3005/TripleT3005/actions/inno-setup@main
@@ -180,7 +180,7 @@ Weitere Eingaben: `title` (Standard: der Tag), `changelog`, `extra-notes` und `l
 
 ### inno-setup
 
-Baut einen Windows-Installer mit Inno Setup 7 oder 6 (per Chocolatey installiert, wenn der Runner keins hat), übergibt `version` als `AppVersion` und prüft, dass jede Datei in `check-files` diese Produktversion trägt. Läuft nur auf Windows-Runnern; gibt `compiler` aus.
+Baut einen Windows-Installer mit Inno Setup 7 oder 6 (die Windows-Images von GitHub enthalten Inno Setup 6; hat ein Runner keins, wird es per Chocolatey installiert, das GitHub auf seinen Windows-Runnern vorinstalliert), übergibt `version` als `AppVersion` und prüft, dass jede Datei in `check-files` diese Produktversion trägt. Läuft nur auf Windows-Runnern; gibt `compiler` aus.
 
 ```yaml
 - uses: TripleT3005/TripleT3005/actions/inno-setup@main
