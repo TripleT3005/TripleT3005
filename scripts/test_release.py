@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 import unittest.mock
+from datetime import datetime, timezone
 from pathlib import Path
 
 import release
@@ -106,6 +107,60 @@ class ScanNotesTests(unittest.TestCase):
             notes = release.scan_notes("Notes\n", [str(archive)], today="2026-12-04")
         self.assertTrue(notes.startswith("Notes\n\n---\n\n### VirusTotal Scan Report\nScanned on: 2026-12-04\n"))
         self.assertIn("- **App-1.2.0.zip:** [Scan Report](https://www.virustotal.com/gui/file/abc123)\n", notes)
+
+
+# Discord
+BILINGUAL = """## [1.2.0] – 2026-12-01
+
+### English
+
+#### Added
+- Something new.
+
+### Deutsch
+
+#### Neu
+- Etwas Neues.
+"""
+
+
+class DiscordTests(unittest.TestCase):
+    def test_uses_german_part_with_bold_headings(self):
+        self.assertEqual(release.discord_notes(release.sections(BILINGUAL)[0][1]), "**Neu**\n- Etwas Neues.")
+
+    def test_uses_whole_section_without_german_part(self):
+        self.assertEqual(release.discord_notes("#### Fixed\n- Bug."), "**Fixed**\n- Bug.")
+
+    def test_builds_release_message(self):
+        now = datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc)
+        payload = release.discord_payload(BILINGUAL, "Owner/App", "App 1.2.0", "1.2.0", "v1.2.0", page="app", icon_url="https://example.com/icon.png", role="42", now=now)
+        embed = payload["embeds"][0]
+        self.assertEqual(payload["content"], "<@&42>")
+        self.assertEqual(payload["allowed_mentions"], {"parse": [], "roles": ["42"]})
+        self.assertEqual(embed["title"], "App 1.2.0")
+        self.assertEqual(embed["url"], "https://github.com/Owner/App/releases/tag/v1.2.0")
+        self.assertEqual([field["name"] for field in embed["fields"]], ["Download", "Projektseite", "Quellcode"])
+        self.assertEqual(embed["thumbnail"], {"url": "https://example.com/icon.png"})
+        self.assertEqual(embed["timestamp"], "2026-12-04T12:00:00.000Z")
+
+    def test_marks_prerelease_and_skips_optional_parts(self):
+        payload = release.discord_payload(BILINGUAL.replace("1.2.0", "0.3.0"), "Owner/App", "App 0.3.0", "0.3.0", "v0.3.0")
+        embed = payload["embeds"][0]
+        self.assertEqual(payload["content"], "")
+        self.assertEqual(embed["title"], "App 0.3.0 (Vorabversion)")
+        self.assertEqual([field["name"] for field in embed["fields"]], ["Download", "Quellcode"])
+        self.assertNotIn("thumbnail", embed)
+
+    def test_shortens_long_notes_at_a_line_break(self):
+        notes = "\n".join(f"- Entry {index}" for index in range(1000))
+        shortened = release.shorten(notes, "https://example.com/release")
+        self.assertLessEqual(len(shortened), release.DISCORD_DESCRIPTION_LIMIT)
+        self.assertTrue(shortened.endswith("\n…\n\n[Alle Änderungen](https://example.com/release)"))
+        self.assertRegex(shortened.split("\n…")[0], r"- Entry \d+\Z")
+
+    def test_fails_without_section(self):
+        with self.assertRaises(release.ReleaseError):
+            release.discord_payload(BILINGUAL, "Owner/App", "App", "9.9.9", "v9.9.9")
 
 
 # Commands

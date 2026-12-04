@@ -8,12 +8,16 @@ import sys
 import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import quote
 from xml.etree import ElementTree
 
 # Constants
 SECTION_PATTERN = re.compile(r"^## \[([^\]]+)\]")
 UNRELEASED = "Unreleased"
 VIRUSTOTAL_URL = "https://www.virustotal.com/gui/file/{hash}"
+DISCORD_DESCRIPTION_LIMIT = 4000
+DISCORD_COLOR = 0x2F6B4E
+ICON_PATH = Path("assets/icons/icon-256.png")
 
 
 # Types
@@ -133,6 +137,56 @@ def scan_notes(notes, files, today=None):
     return "\n".join(lines) + "\n"
 
 
+# Discord
+def discord_notes(section):
+    lines = section.splitlines()
+    german = next((index for index, line in enumerate(lines) if re.fullmatch(r"### Deutsch\s*", line)), None)
+    if german is not None:
+        end = next((index for index in range(german + 1, len(lines)) if lines[index].startswith("### ")), len(lines))
+        lines = lines[german + 1 : end]
+    text = "\n".join(re.sub(r"^#{3,6} +(.*)$", r"**\1**", line) for line in lines)
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+def shorten(notes, release_url):
+    if len(notes) <= DISCORD_DESCRIPTION_LIMIT:
+        return notes
+    more = f"\n\n[Alle Änderungen]({release_url})"
+    cut = re.sub(r"\n[^\n]*\Z", "", notes[: DISCORD_DESCRIPTION_LIMIT - len(more)])
+    return f"{cut}\n…{more}"
+
+
+def discord_payload(changelog, repository, title, version, tag, page="", image="", icon_url="", role="", now=None):
+    body = next((body for name, body in sections(changelog) if name == version), None)
+    if body is None:
+        raise ReleaseError(f"The changelog has no section for {version}")
+    notes = discord_notes(body)
+    repository_url = f"https://github.com/{repository}"
+    release_url = f"{repository_url}/releases/tag/{quote(tag, safe='')}"
+    prerelease = is_prerelease(version)
+    fields = [{"name": "Download", "value": f"[GitHub Release]({release_url})", "inline": True}]
+    if page:
+        fields.append({"name": "Projektseite", "value": f"[ckass.de](https://ckass.de/{page}/de/)", "inline": True})
+    fields.append({"name": "Quellcode", "value": f"[GitHub]({repository_url})", "inline": True})
+    embed = {
+        "title": f"{title} (Vorabversion)" if prerelease else title,
+        "url": release_url,
+        "description": shorten(notes, release_url) or "Keine Änderungen eingetragen.",
+        "color": DISCORD_COLOR,
+        "fields": fields,
+    }
+    thumbnail = image or icon_url
+    if thumbnail:
+        embed["thumbnail"] = {"url": thumbnail}
+    embed["footer"] = {"text": repository}
+    embed["timestamp"] = (now or datetime.now(timezone.utc)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    return {
+        "content": f"<@&{role}>" if role else "",
+        "allowed_mentions": {"parse": [], "roles": [role] if role else []},
+        "embeds": [embed],
+    }
+
+
 # Commands
 def command_version(options):
     version = read_version(options.manifest_path)
@@ -152,6 +206,25 @@ def command_notes(options):
 def command_scan_notes(options):
     notes = options.notes.read_text(encoding="utf-8")
     options.output.write_text(scan_notes(notes, options.files), encoding="utf-8", newline="\n")
+
+
+def command_discord(options):
+    icon_url = ""
+    if options.commit and ICON_PATH.is_file():
+        icon_url = f"https://raw.githubusercontent.com/{options.repository}/{options.commit}/{ICON_PATH.as_posix()}"
+    role = options.prerelease_role if is_prerelease(options.version) else options.release_role
+    payload = discord_payload(
+        options.changelog.read_text(encoding="utf-8"),
+        options.repository,
+        options.title,
+        options.version,
+        options.tag,
+        page=options.page,
+        image=options.image,
+        icon_url=icon_url,
+        role=role,
+    )
+    options.output.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
 # Main
@@ -178,6 +251,20 @@ def main(arguments=None):
     scanned.add_argument("--output", type=Path, required=True)
     scanned.add_argument("files", nargs="+")
     scanned.set_defaults(handler=command_scan_notes)
+
+    discord = commands.add_parser("discord", help="Write the Discord webhook message for a release")
+    discord.add_argument("--repository", required=True, help="owner/name")
+    discord.add_argument("--title", required=True)
+    discord.add_argument("--version", required=True)
+    discord.add_argument("--tag", required=True)
+    discord.add_argument("--changelog", type=Path, default=Path("CHANGELOG.md"))
+    discord.add_argument("--page", default="", help="Project page on ckass.de")
+    discord.add_argument("--image", default="", help="Thumbnail URL; defaults to the icon of the repository")
+    discord.add_argument("--commit", default="", help="Commit for the icon URL")
+    discord.add_argument("--release-role", default="")
+    discord.add_argument("--prerelease-role", default="")
+    discord.add_argument("--output", type=Path, required=True)
+    discord.set_defaults(handler=command_discord)
 
     options = parser.parse_args(arguments)
     try:
