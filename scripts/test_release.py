@@ -1,6 +1,10 @@
+import contextlib
+import io
+import json
 import tempfile
 import unittest
 import unittest.mock
+import urllib.error
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -263,6 +267,139 @@ class ScanNotesTests(unittest.TestCase):
             notes = release.scan_notes("Notes\n", [str(archive)], today="2026-12-04")
         self.assertTrue(notes.startswith("Notes\n\n---\n\n### VirusTotal Scan Report\nScanned on: 2026-12-04\n"))
         self.assertIn("- **App-1.2.0.zip:** [Scan Report](https://www.virustotal.com/gui/file/abc123)\n", notes)
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = 0.0
+        self.sleeps = []
+
+    def clock(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+class FakeResponse(io.BytesIO):
+    pass
+
+
+def http_error(status, code="QuotaExceededError"):
+    body = io.BytesIO(json.dumps({"error": {"code": code, "message": "Quota exceeded"}}).encode("utf-8"))
+    return urllib.error.HTTPError("https://www.virustotal.com/api/v3/files", status, "Too Many Requests", {}, body)
+
+
+def fake_virustotal(answers):
+    clock = FakeClock()
+    requests = []
+
+    def urlopen(request, timeout):
+        body = b"".join(request.data) if request.data is not None else b""
+        requests.append((request, body, clock.now))
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return FakeResponse(answer)
+
+    client = release.VirusTotal("secret", urlopen=urlopen, sleep=clock.sleep, clock=clock.clock)
+    return client, requests, clock
+
+
+class VirusTotalTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.files = []
+        for name in ["App.zip", "App-setup.exe", "app.deb"]:
+            path = write(self.directory.name, name, f"content of {name}")
+            write(self.directory.name, f"{name}.sha256", f"{name.encode().hex()} *{name}\n")
+            self.files.append(str(path))
+        self.output = io.StringIO()
+        self.enterContext(contextlib.redirect_stdout(self.output))
+
+    def test_uploads_file_as_multipart_form(self):
+        client, requests, _ = fake_virustotal([b"{}"])
+        self.assertEqual(release.upload_to_virustotal(client, self.files[:1]), self.files[:1])
+        request, body, _ = requests[0]
+        self.assertEqual(request.full_url, "https://www.virustotal.com/api/v3/files")
+        self.assertEqual(request.get_header("X-apikey"), "secret")
+        self.assertEqual(int(request.get_header("Content-length")), len(body))
+        boundary = request.get_header("Content-type").partition("boundary=")[2]
+        self.assertTrue(body.startswith(f"--{boundary}\r\n".encode()))
+        self.assertIn(b'filename="App.zip"\r\nContent-Type: application/octet-stream\r\n\r\ncontent of App.zip\r\n', body)
+        self.assertTrue(body.endswith(f"\r\n--{boundary}--\r\n".encode()))
+
+    def test_keeps_to_four_requests_per_minute(self):
+        client, requests, _ = fake_virustotal([b"{}", b"{}", b"{}"])
+        release.upload_to_virustotal(client, self.files)
+        self.assertEqual([moment for _, _, moment in requests], [0, 15, 30])
+
+    def test_retries_after_rate_limit(self):
+        client, requests, clock = fake_virustotal([b"{}", http_error(429, "TooManyRequestsError"), b"{}", b"{}"])
+        self.assertEqual(release.upload_to_virustotal(client, self.files), self.files)
+        self.assertEqual(len(requests), 4)
+        self.assertIn(30, clock.sleeps)
+        self.assertIn("retrying in 30 s", self.output.getvalue())
+
+    def test_retries_after_network_error(self):
+        client, requests, _ = fake_virustotal([urllib.error.URLError("connection reset"), b"{}"])
+        self.assertEqual(release.upload_to_virustotal(client, self.files[:1]), self.files[:1])
+        self.assertEqual(len(requests), 2)
+
+    def test_stops_with_warning_when_quota_stays_exceeded(self):
+        client, requests, _ = fake_virustotal([b"{}", *[http_error(429) for _ in range(4)]])
+        self.assertEqual(release.upload_to_virustotal(client, self.files), self.files[:1])
+        self.assertEqual(len(requests), 5)
+        output = self.output.getvalue()
+        self.assertIn("::warning::VirusTotal upload of App-setup.exe failed: HTTP 429 QuotaExceededError: Quota exceeded", output)
+        self.assertIn("::warning::VirusTotal quota exceeded; skipped app.deb", output)
+
+    def test_continues_after_other_error(self):
+        client, requests, _ = fake_virustotal([http_error(400, "BadRequestError"), b"{}", b"{}"])
+        self.assertEqual(release.upload_to_virustotal(client, self.files), self.files[1:])
+        self.assertEqual(len(requests), 3)
+        self.assertIn("::warning::VirusTotal upload of App.zip failed: HTTP 400 BadRequestError", self.output.getvalue())
+
+    def test_asks_for_upload_address_for_large_files(self):
+        client, requests, _ = fake_virustotal([b'{"data": "https://upload.example/one-time"}', b"{}"])
+        with unittest.mock.patch.object(release, "VIRUSTOTAL_DIRECT_LIMIT", 5):
+            release.upload_to_virustotal(client, self.files[:1])
+        self.assertEqual(requests[0][0].full_url, "https://www.virustotal.com/api/v3/files/upload_url")
+        self.assertEqual(requests[0][0].get_method(), "GET")
+        self.assertEqual(requests[1][0].full_url, "https://upload.example/one-time")
+        self.assertEqual(requests[1][0].get_method(), "POST")
+
+    def test_command_links_only_uploaded_files(self):
+        notes = write(self.directory.name, "notes.md", "Notes\n")
+        scanned = Path(self.directory.name) / "scanned.md"
+        client, _, _ = fake_virustotal([b"{}", http_error(400, "BadRequestError"), b"{}"])
+        arguments = ["virustotal", "--notes", str(notes), "--output", str(scanned), *self.files]
+        with unittest.mock.patch.dict("os.environ", {"VT_API_KEY": "secret"}), unittest.mock.patch.object(release, "VirusTotal", return_value=client):
+            self.assertEqual(release.main(arguments), 0)
+        text = scanned.read_text(encoding="utf-8")
+        self.assertIn("**App.zip:**", text)
+        self.assertNotIn("**App-setup.exe:**", text)
+        self.assertIn("**app.deb:**", text)
+
+    def test_command_writes_nothing_when_no_upload_succeeds(self):
+        notes = write(self.directory.name, "notes.md", "Notes\n")
+        scanned = Path(self.directory.name) / "scanned.md"
+        client, _, _ = fake_virustotal([*[http_error(429) for _ in range(4)]])
+        arguments = ["virustotal", "--notes", str(notes), "--output", str(scanned), *self.files]
+        with unittest.mock.patch.dict("os.environ", {"VT_API_KEY": "secret"}), unittest.mock.patch.object(release, "VirusTotal", return_value=client):
+            self.assertEqual(release.main(arguments), 0)
+        self.assertFalse(scanned.exists())
+        self.assertIn("::warning::No file was uploaded to VirusTotal", self.output.getvalue())
+
+    def test_command_warns_without_api_key(self):
+        notes = write(self.directory.name, "notes.md", "Notes\n")
+        scanned = Path(self.directory.name) / "scanned.md"
+        with unittest.mock.patch.dict("os.environ", {"VT_API_KEY": ""}):
+            self.assertEqual(release.main(["virustotal", "--notes", str(notes), "--output", str(scanned), *self.files]), 0)
+        self.assertFalse(scanned.exists())
+        self.assertIn("::warning::VT_API_KEY is not set", self.output.getvalue())
 
 
 # Discord

@@ -116,20 +116,14 @@ runs:
           echo "::warning::The repository secret VT_API_KEY is not set, so $TAG has no VirusTotal scan"
           exit 0
         fi
-        # VirusTotal accepts direct uploads up to 32 MB; larger files need a one-time upload address.
-        direct_limit=$((32 * 1024 * 1024))
-        for file in "${files[@]}"; do
-          upload=https://www.virustotal.com/api/v3/files
-          if [ "$(wc -c < "$file")" -gt "$direct_limit" ]; then
-            upload=$(curl --fail --silent --show-error \
-              --header "x-apikey: $VT_API_KEY" \
-              https://www.virustotal.com/api/v3/files/upload_url | "$python" -c "import json, sys; print(json.load(sys.stdin)['data'])")
-          fi
-          curl --fail --silent --show-error \
-            --header "x-apikey: $VT_API_KEY" \
-            --form "file=@$file" \
-            "$upload" > /dev/null
-        done
-        "$python" "$GITHUB_ACTION_PATH/../../scripts/release.py" scan-notes \
-          --notes "$notes" --output "$RUNNER_TEMP/release-notes-scanned.md" "${files[@]}"
-        gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/release-notes-scanned.md"
+        # The release is already published, so a VirusTotal problem only leaves a warning; a failed job could not be rerun.
+        scanned="$RUNNER_TEMP/release-notes-scanned.md"
+        rm -f "$scanned"
+        if ! "$python" "$GITHUB_ACTION_PATH/../../scripts/release.py" virustotal \
+          --notes "$notes" --output "$scanned" "${files[@]}"; then
+          echo "::warning::The VirusTotal upload for $TAG failed"
+        fi
+        if [ -s "$scanned" ]; then
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$scanned" \
+            || echo "::warning::Could not add the VirusTotal links to the notes of $TAG"
+        fi
