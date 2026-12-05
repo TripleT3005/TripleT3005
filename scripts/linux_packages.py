@@ -10,6 +10,8 @@ import tarfile
 import tempfile
 from pathlib import Path
 
+from github_actions import write_outputs
+
 # Constants
 ELF_MAGIC = b"\x7fELF"
 GLIBC_PATTERN = re.compile(r"GLIBC_([0-9]+(?:\.[0-9]+)*)")
@@ -235,15 +237,6 @@ def install_problems(name, deb, files, linked):
 
 
 # Entry point
-def write_outputs(values):
-    path = os.environ.get("GITHUB_OUTPUT")
-    if not path:
-        return
-    with open(path, "a", encoding="utf-8") as handle:
-        for key, value in values.items():
-            handle.write(f"{key}={value}\n")
-
-
 def main(arguments=None):
     parser = argparse.ArgumentParser(description="Build a .deb and an .rpm from a staged file tree.")
     parser.add_argument("--name", required=True, help="package name")

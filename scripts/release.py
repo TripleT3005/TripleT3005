@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 import argparse
 import json
-import os
 import re
 import subprocess
 import sys
@@ -10,6 +9,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 from xml.etree import ElementTree
+
+import github_actions
 
 # Constants
 SECTION_PATTERN = re.compile(r"^## \[([^\]]+)\]")
@@ -263,13 +264,9 @@ def release_exists(tag, repository):
     raise ReleaseError(f"Could not look up release {tag}: {result.stderr.strip()}")
 
 
-def write_outputs(values):
-    lines = "".join(f"{key}={value}\n" for key, value in values.items())
-    output = os.environ.get("GITHUB_OUTPUT")
-    if output:
-        with open(output, "a", encoding="utf-8") as file:
-            file.write(lines)
-    print(lines, end="")
+def report_outputs(values):
+    github_actions.write_outputs(values)
+    print(github_actions.output_lines(values), end="")
 
 
 # VirusTotal
@@ -343,7 +340,7 @@ def command_version(options):
     released = release_exists(tag, options.repository) if options.repository else False
     check_changelog(changelog, version, released)
     repository_url, homepage_url = read_addresses(options.manifest_path)
-    write_outputs(
+    report_outputs(
         {
             "version": version,
             "tag": tag,

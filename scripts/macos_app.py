@@ -11,6 +11,7 @@ from pathlib import Path
 from xml.parsers.expat import ExpatError
 
 import archive
+from github_actions import write_outputs
 
 # Constants
 VERSION_PLACEHOLDER = "APP_VERSION"
@@ -134,13 +135,6 @@ def check_disk_image(image, stage, app_name):
 
 
 # Main
-def write_output(values):
-    path = os.environ.get("GITHUB_OUTPUT")
-    if path:
-        with open(path, "a", encoding="utf-8") as handle:
-            handle.writelines(f"{key}={value}\n" for key, value in values.items())
-
-
 def main(arguments=None):
     parser = argparse.ArgumentParser(description="Build an ad-hoc signed macOS app bundle, pack it into a .dmg and check the image.")
     parser.add_argument("--name", required=True, help="Name of the .dmg without extension")
@@ -174,7 +168,7 @@ def main(arguments=None):
         print(f"::error::{error}")
         return 1
     print(f"Packed {image}")
-    write_output({"dmg": image.as_posix()})
+    write_outputs({"dmg": image.as_posix()})
     return 0
 
 
