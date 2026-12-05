@@ -179,6 +179,9 @@ jobs:
           cargo build --quiet --release --manifest-path sample/Cargo.toml
           mkdir -p linux-sample/root/usr/bin
           install -m 755 sample/target/release/sample linux-sample/root/usr/bin/sample
+          install -D -m 644 LICENSE linux-sample/root/usr/share/doc/sample/LICENSE
+          mkdir -p linux-sample/root/usr/share/applications
+          printf '[Desktop Entry]\nType=Application\nName=Sample\nExec=sample\nTerminal=true\nCategories=Utility;\n' > linux-sample/root/usr/share/applications/sample.desktop
           cat > linux-sample/control <<'CONTROL'
           Package: sample
           Version: APP_VERSION
@@ -204,8 +207,11 @@ jobs:
           cp -a %{_sourcedir}/root/. %{buildroot}/
           %files
           %{_bindir}/sample
+          %{_datadir}/applications/sample.desktop
+          %license %{_docdir}/sample/LICENSE
           SPEC
           sed -i 's/^          //' linux-sample/control linux-sample/sample.spec
+          sed 's/^%license //' linux-sample/sample.spec > linux-sample/no-license.spec
 
       - name: Build the sample Linux packages
         id: linux-packages
@@ -221,6 +227,12 @@ jobs:
           linked-binaries: usr/bin/sample
           glibc-max: "2.99"
           check-files: sample/target/release/sample
+          required-files: |
+            /usr/bin/sample
+            /usr/share/applications/sample.desktop
+          license-files: /usr/share/doc/sample/LICENSE
+          rpm-requires: libc.so.6
+          install-test: "true"
           output: linux-sample/dist
 
       - name: Verify the sample Linux packages
@@ -237,6 +249,28 @@ jobs:
           dpkg-deb --field "$DEB" Homepage | grep -qxF https://example.invalid/sample
           test "$(rpm -qp --queryformat '%{VERSION}' "$RPM")" = "1.2.3~beta.1"
           rpm -qlp "$RPM" | grep -qx /usr/bin/sample
+          test ! -e /usr/bin/sample
+
+      - name: Check a license file without %license
+        id: no-license
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        uses: ./actions/linux-packages
+        with:
+          name: sample
+          version: 1.2.3
+          stage: linux-sample/root
+          control: linux-sample/control
+          spec: linux-sample/no-license.spec
+          replacements: APP_URL=https://example.invalid/sample
+          linked-binaries: usr/bin/sample
+          license-files: /usr/share/doc/sample/LICENSE
+          output: linux-sample/no-license
+
+      - name: Verify that the missing %license failed
+        if: runner.os == 'Linux'
+        shell: bash
+        run: test "${{ steps.no-license.outcome }}" = failure
 
       - name: Check a glibc limit that is too old
         id: old-glibc
