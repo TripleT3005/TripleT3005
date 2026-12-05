@@ -205,6 +205,8 @@ def parse_expression(expression):
         take()
         if peek() == "WITH":
             take()
+            if peek() is None:
+                raise LicenseError(f"Incomplete license expression: {expression}")
             return f"{token} WITH {take()}"
         return token
 
@@ -329,13 +331,24 @@ def find_text(package, license_id):
     return None
 
 
+# Tools
+def run_tool(command):
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8")
+    except FileNotFoundError as error:
+        raise LicenseError(f"{command[0]} not found; install it or add it to PATH") from error
+    if result.returncode != 0:
+        output = (result.stdout + result.stderr).strip()
+        raise LicenseError(f"{' '.join(command)} failed with exit code {result.returncode}\n{output}".rstrip())
+    return result.stdout
+
+
 # Cargo
 def cargo_metadata(manifest_path, platforms):
     command = ["cargo", "metadata", "--format-version", "1", "--locked", "--manifest-path", str(manifest_path)]
     for platform in platforms:
         command.extend(["--filter-platform", platform])
-    result = subprocess.run(command, check=True, capture_output=True, text=True, encoding="utf-8")
-    return json.loads(result.stdout)
+    return json.loads(run_tool(command))
 
 
 def is_proc_macro(package):
@@ -383,10 +396,7 @@ def nuget_assets(manifest_path):
     command = ["dotnet", "restore", str(manifest_path), "-p:EnableWindowsTargeting=true"]
     if (manifest_path.parent / "packages.lock.json").is_file():
         command.append("--locked-mode")
-    result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8")
-    if result.returncode != 0:
-        print(result.stdout + result.stderr, file=sys.stderr)
-        raise subprocess.CalledProcessError(result.returncode, command)
+    run_tool(command)
     return json.loads((manifest_path.parent / "obj" / "project.assets.json").read_text(encoding="utf-8"))
 
 
@@ -411,7 +421,10 @@ def nuspec_metadata(path):
 
 
 def nuget_package(name, version, directory):
-    metadata = nuspec_metadata(next(directory.glob("*.nuspec")))
+    nuspec = next(directory.glob("*.nuspec"), None)
+    if nuspec is None:
+        raise LicenseError(f"No .nuspec file for {name} {version} in {directory}")
+    metadata = nuspec_metadata(nuspec)
     license_element = metadata.get("license")
     license_expression = ""
     license_file = None
@@ -572,6 +585,13 @@ def render(title, sections, source_notes):
 
 
 # Main
+def name_and_value(text):
+    name, separator, value = text.partition("=")
+    if not separator or not name.strip():
+        raise argparse.ArgumentTypeError(f"expected NAME=VALUE, got {text!r}")
+    return name, value
+
+
 def main(arguments=None):
     parser = argparse.ArgumentParser(description="Check and collect the licenses of third-party packages (Cargo or NuGet).")
     parser.add_argument("--ecosystem", choices=ECOSYSTEMS, default="cargo")
@@ -586,17 +606,21 @@ def main(arguments=None):
     parser.add_argument("--title", default="This program")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--rust-std", action="store_true")
-    parser.add_argument("--source-note", action="append", default=[], metavar="CRATE=TEXT")
+    parser.add_argument("--source-note", action="append", default=[], type=name_and_value, metavar="CRATE=TEXT")
     parser.add_argument(
-        "--notice-file", action="append", default=[], metavar="CRATE=PATH", help="Extra notice file inside a crate"
+        "--notice-file",
+        action="append",
+        default=[],
+        type=name_and_value,
+        metavar="CRATE=PATH",
+        help="Extra notice file inside a crate",
     )
     parser.add_argument("--append", action="append", default=[], type=Path, metavar="FILE")
     options = parser.parse_args(arguments)
 
-    source_notes = dict(note.split("=", 1) for note in options.source_note)
+    source_notes = dict(options.source_note)
     notice_paths = {}
-    for notice in options.notice_file:
-        name, relative = notice.split("=", 1)
+    for name, relative in options.notice_file:
         notice_paths.setdefault(name, []).append(relative)
     try:
         allowed = allowed_licenses(options.project_license)
