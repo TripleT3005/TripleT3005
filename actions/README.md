@@ -4,7 +4,7 @@
 
 ## English
 
-Composite actions used by the CI and release workflows of my Rust and .NET projects. The scripts they run live in [`scripts`](../scripts) and can also be run locally.
+Composite actions used by the CI and release workflows of my Rust, .NET and web projects. The scripts they run live in [`scripts`](../scripts) and can also be run locally with Python 3.11 or newer. Some import each other (for example `dependency_updates.py` uses `third_party_licenses.py`), so for a local run fetch the whole folder rather than single files.
 
 ### third-party-licenses
 
@@ -52,7 +52,7 @@ Locally, `python scripts/dependency_updates.py` lists the updates since the last
 
 ### release-version
 
-Reads the version from `Cargo.toml` (also workspace versions), `package.json`, a project file or a `.props` file, checks that the newest changelog section has that version and, for a new version, that `[Unreleased]` is empty. Outputs `version`, `tag`, `exists` and `prerelease` (0.x or a suffix such as `-beta.1`).
+Reads the version from `Cargo.toml` (also workspace versions), `package.json`, the `manifest.json` of a browser extension, a project file or a `.props` file (for a project file also from the nearest `Directory.Build.props`), checks that the newest changelog section has that version and, for a new version, that `[Unreleased]` is empty. Outputs `version`, `tag`, `exists`, `prerelease` (0.x or a suffix such as `-beta.1`) as well as `repository-url` and `homepage-url` from the manifest (`repository` and `homepage`, `RepositoryUrl` and `PackageProjectUrl`, `homepage_url` in `manifest.json`; empty if missing).
 
 ```yaml
 - id: version
@@ -61,11 +61,13 @@ Reads the version from `Cargo.toml` (also workspace versions), `package.json`, a
     manifest-path: Cargo.toml
 ```
 
+`extra-manifests` lists further files that must have the same version, one per line, for example `package.json` and `package-lock.json` (both its version entries are checked). With `changelog-format: "true"` every changelog section must also have the heading `## [x.y.z] - YYYY-MM-DD`, a `### English` and a `### Deutsch` part and, in both, the same categories in this order: Added, Changed, Deprecated, Removed, Fixed, Security and Neu, Geändert, Veraltet, Entfernt, Behoben, Sicherheit. Locally: `python scripts/release.py version --manifest-path Cargo.toml --changelog-format`.
+
 Further inputs: `changelog` and `tag-prefix` (default `v`, for example `firmware-v` for a second release line).
 
 ### publish-release
 
-Adds a `.sha256` file for every release file, takes the release notes from the changelog section of `version`, creates a build provenance attestation (public repositories only, check with `gh attestation verify FILE --repo OWNER/NAME`), creates the release and adds VirusTotal scan links (files over 32 MB go through the upload address VirusTotal hands out for them). Without `vt-api-key` the scan is skipped with a warning. With `dry-run: "true"` it only prepares files and notes, for pull requests. The job needs `contents: write`, `id-token: write` and `attestations: write`.
+Adds a `.sha256` file for every release file, takes the release notes from the changelog section of `version`, creates a build provenance attestation (public repositories only, check with `gh attestation verify FILE --repo OWNER/NAME`; the `.sha256` files get none, as the attestation of a file already covers its hash), creates the release and adds VirusTotal scan links (files over 32 MB go through the upload address VirusTotal hands out for them). Without `vt-api-key` the scan is skipped with a warning. With `dry-run: "true"` it only prepares files and notes, for pull requests. The job needs `contents: write`, `id-token: write` and `attestations: write`.
 
 ```yaml
 - uses: TripleT3005/TripleT3005/actions/publish-release@main
@@ -130,7 +132,7 @@ The projects use `@main`, so changes take effect everywhere at once. Keep inputs
 
 ## Deutsch
 
-Composite Actions für die CI- und Release-Workflows meiner Rust- und .NET-Projekte. Die Skripte, die sie ausführen, liegen in [`scripts`](../scripts) und lassen sich auch lokal starten.
+Composite Actions für die CI- und Release-Workflows meiner Rust-, .NET- und Web-Projekte. Die Skripte, die sie ausführen, liegen in [`scripts`](../scripts) und lassen sich auch lokal mit Python 3.11 oder neuer starten. Einige binden einander ein (z. B. nutzt `dependency_updates.py` die `third_party_licenses.py`), daher für einen lokalen Aufruf den ganzen Ordner holen statt einzelner Dateien.
 
 ### third-party-licenses
 
@@ -178,7 +180,7 @@ Lokal listet `python scripts/dependency_updates.py` die Updates seit dem letzten
 
 ### release-version
 
-Liest die Version aus `Cargo.toml` (auch Workspace-Versionen), `package.json`, einer Projektdatei oder einer `.props`-Datei, prüft, dass der neueste Changelog-Abschnitt diese Version hat und bei einer neuen Version `[Unreleased]` leer ist. Gibt `version`, `tag`, `exists` und `prerelease` aus (0.x oder ein Zusatz wie `-beta.1`).
+Liest die Version aus `Cargo.toml` (auch Workspace-Versionen), `package.json`, der `manifest.json` einer Browser-Erweiterung, einer Projektdatei oder einer `.props`-Datei (bei einer Projektdatei auch aus der nächsten `Directory.Build.props`), prüft, dass der neueste Changelog-Abschnitt diese Version hat und bei einer neuen Version `[Unreleased]` leer ist. Gibt `version`, `tag`, `exists`, `prerelease` (0.x oder ein Zusatz wie `-beta.1`) sowie `repository-url` und `homepage-url` aus dem Manifest aus (`repository` und `homepage`, `RepositoryUrl` und `PackageProjectUrl`, `homepage_url` in `manifest.json`; leer, wenn nicht vorhanden).
 
 ```yaml
 - id: version
@@ -187,11 +189,13 @@ Liest die Version aus `Cargo.toml` (auch Workspace-Versionen), `package.json`, e
     manifest-path: Cargo.toml
 ```
 
+`extra-manifests` nennt weitere Dateien, die dieselbe Version haben müssen, eine pro Zeile, z. B. `package.json` und `package-lock.json` (dort werden beide Versionsangaben geprüft). Mit `changelog-format: "true"` muss außerdem jeder Changelog-Abschnitt die Überschrift `## [x.y.z] - JJJJ-MM-TT`, einen Teil `### English` und einen Teil `### Deutsch` und in beiden dieselben Bereiche in dieser Reihenfolge haben: Added, Changed, Deprecated, Removed, Fixed, Security bzw. Neu, Geändert, Veraltet, Entfernt, Behoben, Sicherheit. Lokal: `python scripts/release.py version --manifest-path Cargo.toml --changelog-format`.
+
 Weitere Eingaben: `changelog` und `tag-prefix` (Standard `v`, z. B. `firmware-v` für einen zweiten Release-Strang).
 
 ### publish-release
 
-Legt zu jeder Release-Datei eine `.sha256`-Datei an, übernimmt die Release-Notizen aus dem Changelog-Abschnitt von `version`, erstellt einen Herkunftsnachweis (nur bei öffentlichen Repositorys, prüfbar mit `gh attestation verify DATEI --repo OWNER/NAME`), erstellt das Release und ergänzt VirusTotal-Links (Dateien über 32 MB über die Upload-Adresse, die VirusTotal dafür ausgibt). Ohne `vt-api-key` entfällt der Scan mit einer Warnung. Mit `dry-run: "true"` bereitet sie nur Dateien und Notizen vor, für Pull Requests. Der Job braucht `contents: write`, `id-token: write` und `attestations: write`.
+Legt zu jeder Release-Datei eine `.sha256`-Datei an, übernimmt die Release-Notizen aus dem Changelog-Abschnitt von `version`, erstellt einen Herkunftsnachweis (nur bei öffentlichen Repositorys, prüfbar mit `gh attestation verify DATEI --repo OWNER/NAME`; die `.sha256`-Dateien bekommen keinen, da der Nachweis einer Datei ihren Hash schon abdeckt), erstellt das Release und ergänzt VirusTotal-Links (Dateien über 32 MB über die Upload-Adresse, die VirusTotal dafür ausgibt). Ohne `vt-api-key` entfällt der Scan mit einer Warnung. Mit `dry-run: "true"` bereitet sie nur Dateien und Notizen vor, für Pull Requests. Der Job braucht `contents: write`, `id-token: write` und `attestations: write`.
 
 ```yaml
 - uses: TripleT3005/TripleT3005/actions/publish-release@main

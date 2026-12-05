@@ -14,6 +14,12 @@ from xml.etree import ElementTree
 # Constants
 SECTION_PATTERN = re.compile(r"^## \[([^\]]+)\]")
 UNRELEASED = "Unreleased"
+DATE_SUFFIX_PATTERN = re.compile(r" - (\d{4}-\d{2}-\d{2})")
+CATEGORIES = {
+    "English": ["Added", "Changed", "Deprecated", "Removed", "Fixed", "Security"],
+    "Deutsch": ["Neu", "Geändert", "Veraltet", "Entfernt", "Behoben", "Sicherheit"],
+}
+MSBUILD_SUFFIXES = {".csproj", ".props", ".fsproj", ".vbproj"}
 VIRUSTOTAL_URL = "https://www.virustotal.com/gui/file/{hash}"
 DISCORD_DESCRIPTION_LIMIT = 4000
 DISCORD_COLOR = 0x2F6B4E
@@ -25,49 +31,114 @@ class ReleaseError(Exception):
     pass
 
 
-# Versions
-def cargo_version(path):
-    manifest = tomllib.loads(path.read_text(encoding="utf-8"))
-    version = manifest.get("package", {}).get("version")
-    if isinstance(version, str):
-        return version
-    if version is None and "package" not in manifest:
-        version = {"workspace": True}
-    if isinstance(version, dict) and version.get("workspace"):
+# Manifests
+def cargo_manifest(path):
+    return tomllib.loads(path.read_text(encoding="utf-8"))
+
+
+def cargo_field(path, field):
+    manifest = cargo_manifest(path)
+    value = manifest.get("package", {}).get(field)
+    if isinstance(value, str):
+        return value
+    if value is None and "package" not in manifest:
+        value = {"workspace": True}
+    if isinstance(value, dict) and value.get("workspace"):
         for directory in [path.parent, *path.parent.parents]:
             candidate = directory / "Cargo.toml"
             if not candidate.is_file():
                 continue
-            workspace = tomllib.loads(candidate.read_text(encoding="utf-8")).get("workspace", {})
-            if isinstance(workspace.get("package", {}).get("version"), str):
-                return workspace["package"]["version"]
-    raise ReleaseError(f"{path} has no package version")
+            inherited = cargo_manifest(candidate).get("workspace", {}).get("package", {}).get(field)
+            if isinstance(inherited, str):
+                return inherited
+    return None
 
 
-def msbuild_version(path):
-    for element in ElementTree.parse(path).getroot().iter():
-        if element.tag.rpartition("}")[2] == "Version" and (element.text or "").strip():
-            return element.text.strip()
-    raise ReleaseError(f"{path} has no <Version>")
+def msbuild_files(path):
+    # MSBuild imports the nearest Directory.Build.props above a project file automatically.
+    yield path
+    if path.name == "Directory.Build.props":
+        return
+    for directory in [path.parent.absolute(), *path.parent.absolute().parents]:
+        candidate = directory / "Directory.Build.props"
+        if candidate.is_file():
+            yield candidate
+            return
 
 
-def npm_version(path):
-    version = json.loads(path.read_text(encoding="utf-8")).get("version")
+def msbuild_property(path, name):
+    for file in msbuild_files(path):
+        for element in ElementTree.parse(file).getroot().iter():
+            if element.tag.rpartition("}")[2] == name and (element.text or "").strip():
+                return element.text.strip()
+    return None
+
+
+def json_manifest(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def json_version(path):
+    manifest = json_manifest(path)
+    version = manifest.get("version")
     if not isinstance(version, str):
         raise ReleaseError(f"{path} has no version")
+    if path.name == "package-lock.json":
+        root = manifest.get("packages", {}).get("", {}).get("version", version)
+        if root != version:
+            raise ReleaseError(f"{path} has the version {version} at the top but {root} for the root package")
     return version
+
+
+def npm_url(value):
+    if isinstance(value, dict):
+        value = value.get("url")
+    if not isinstance(value, str):
+        return None
+    return re.sub(r"\.git$", "", re.sub(r"^git\+", "", value))
+
+
+def manifest_kind(path):
+    if path.name == "Cargo.toml":
+        return "cargo"
+    if path.name in {"package.json", "package-lock.json", "manifest.json"}:
+        return "json"
+    if path.suffix in MSBUILD_SUFFIXES:
+        return "msbuild"
+    raise ReleaseError(f"Unknown manifest {path}; use Cargo.toml, package.json, package-lock.json, manifest.json, a project file or a .props file")
 
 
 def read_version(path):
     if not path.is_file():
         raise ReleaseError(f"{path} does not exist")
-    if path.name == "Cargo.toml":
-        return cargo_version(path)
-    if path.name == "package.json":
-        return npm_version(path)
-    if path.suffix in {".csproj", ".props", ".fsproj", ".vbproj"}:
-        return msbuild_version(path)
-    raise ReleaseError(f"Unknown manifest {path}; use Cargo.toml, package.json, a project file or a .props file")
+    kind = manifest_kind(path)
+    if kind == "cargo":
+        version = cargo_field(path, "version")
+    elif kind == "json":
+        return json_version(path)
+    else:
+        version = msbuild_property(path, "Version")
+    if version is None:
+        raise ReleaseError(f"{path} has no version")
+    return version
+
+
+def read_addresses(path):
+    kind = manifest_kind(path)
+    if kind == "cargo":
+        return cargo_field(path, "repository") or "", cargo_field(path, "homepage") or ""
+    if kind == "msbuild":
+        return msbuild_property(path, "RepositoryUrl") or "", msbuild_property(path, "PackageProjectUrl") or ""
+    manifest = json_manifest(path)
+    homepage = manifest.get("homepage_url" if path.name == "manifest.json" else "homepage")
+    return npm_url(manifest.get("repository")) or "", homepage if isinstance(homepage, str) else ""
+
+
+def check_extra_manifests(paths, version):
+    for path in paths:
+        found = read_version(path)
+        if found != version:
+            raise ReleaseError(f"{path} has the version {found}, but the manifest has {version}")
 
 
 def is_prerelease(version):
@@ -105,6 +176,80 @@ def check_changelog(text, version, released):
     unreleased = next((body for name, body in sections(text) if name == UNRELEASED), "")
     if not released and unreleased:
         raise ReleaseError(f"The changelog still has entries under [{UNRELEASED}]; move them into the section for {version}")
+
+
+def check_heading(name, rest):
+    if name == UNRELEASED:
+        return [] if not rest.strip() else [f"[{UNRELEASED}] has text after the heading"]
+    match = DATE_SUFFIX_PATTERN.fullmatch(rest)
+    if not match:
+        return [f"[{name}] needs the heading '## [{name}] - YYYY-MM-DD'"]
+    try:
+        datetime.strptime(match.group(1), "%Y-%m-%d")
+    except ValueError:
+        return [f"[{name}] has the invalid date {match.group(1)}"]
+    return []
+
+
+def check_section(name, lines):
+    errors = []
+    languages = {}
+    language = None
+    text_outside = False
+    for line in lines:
+        if line.startswith("### ") and not line.startswith("####"):
+            heading = line[4:].strip()
+            if heading not in CATEGORIES:
+                errors.append(f"[{name}] has the unknown heading '{line}'; use ### English and ### Deutsch")
+                language = None
+            elif heading in languages:
+                errors.append(f"[{name}] has ### {heading} twice")
+            else:
+                if languages and heading == "English":
+                    errors.append(f"[{name}] has ### English after ### Deutsch")
+                language = heading
+                languages[language] = []
+        elif line.startswith("#### "):
+            category = line[5:].strip()
+            if language is None:
+                errors.append(f"[{name}] has '{line}' outside ### English and ### Deutsch")
+            elif category not in CATEGORIES[language]:
+                errors.append(f"[{name}] has the unknown {language} category '{category}'; use {', '.join(CATEGORIES[language])}")
+            else:
+                index = CATEGORIES[language].index(category)
+                if languages[language] and index <= languages[language][-1]:
+                    errors.append(f"[{name}] lists {language} categories out of order or twice at '{category}'; use {', '.join(CATEGORIES[language])}")
+                languages[language].append(index)
+        elif line.strip() and language is None and not text_outside:
+            text_outside = True
+            errors.append(f"[{name}] has text outside ### English and ### Deutsch")
+    if not any(line.strip() for line in lines):
+        return errors if name == UNRELEASED else [*errors, f"[{name}] is empty"]
+    missing = [heading for heading in CATEGORIES if heading not in languages]
+    if missing:
+        errors.append(f"[{name}] has no ### {' and no ### '.join(missing)}")
+    elif sorted(languages["English"]) != sorted(languages["Deutsch"]):
+        errors.append(f"[{name}] has different categories in English and Deutsch")
+    return errors
+
+
+def check_changelog_format(text):
+    errors = []
+    found = []
+    for line in text.splitlines():
+        if line.startswith("## "):
+            match = SECTION_PATTERN.match(line)
+            if match:
+                errors.extend(check_heading(match.group(1), line[match.end() :]))
+                found.append((match.group(1), []))
+            else:
+                errors.append(f"'{line}' is not a version heading; use '## [x.y.z] - YYYY-MM-DD'")
+        elif found:
+            found[-1][1].append(line)
+    for name, lines in found:
+        errors.extend(check_section(name, lines))
+    if errors:
+        raise ReleaseError("\n".join(errors))
 
 
 # GitHub
@@ -190,10 +335,24 @@ def discord_payload(changelog, repository, title, version, tag, page="", image="
 # Commands
 def command_version(options):
     version = read_version(options.manifest_path)
+    check_extra_manifests(options.extra_manifest, version)
+    changelog = options.changelog.read_text(encoding="utf-8")
+    if options.changelog_format:
+        check_changelog_format(changelog)
     tag = f"{options.tag_prefix}{version}"
     released = release_exists(tag, options.repository) if options.repository else False
-    check_changelog(options.changelog.read_text(encoding="utf-8"), version, released)
-    write_outputs({"version": version, "tag": tag, "exists": str(released).lower(), "prerelease": str(is_prerelease(version)).lower()})
+    check_changelog(changelog, version, released)
+    repository_url, homepage_url = read_addresses(options.manifest_path)
+    write_outputs(
+        {
+            "version": version,
+            "tag": tag,
+            "exists": str(released).lower(),
+            "prerelease": str(is_prerelease(version)).lower(),
+            "repository-url": repository_url,
+            "homepage-url": homepage_url,
+        }
+    )
 
 
 def command_notes(options):
@@ -237,6 +396,8 @@ def main(arguments=None):
     version.add_argument("--changelog", type=Path, default=Path("CHANGELOG.md"))
     version.add_argument("--tag-prefix", default="v")
     version.add_argument("--repository", help="owner/name; without it the release counts as new")
+    version.add_argument("--extra-manifest", type=Path, action="append", default=[], help="Further file that must have the same version; repeatable")
+    version.add_argument("--changelog-format", action="store_true", help="Also check headings, languages and categories of every changelog section")
     version.set_defaults(handler=command_version)
 
     notes = commands.add_parser("notes", help="Write the changelog section of a version")
@@ -270,7 +431,8 @@ def main(arguments=None):
     try:
         options.handler(options)
     except ReleaseError as error:
-        print(f"::error::{error}")
+        for line in str(error).splitlines():
+            print(f"::error::{line}")
         return 1
     return 0
 

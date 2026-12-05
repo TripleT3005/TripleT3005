@@ -1,13 +1,19 @@
 name: Release version
-description: Read the version of a program, check that the newest changelog section matches it and find out whether it is released already.
+description: Read the version and addresses of a program, check that the newest changelog section and further manifests match it and find out whether it is released already.
 
 inputs:
   manifest-path:
-    description: Cargo.toml, package.json, a project file or a .props file with the version
+    description: Cargo.toml, package.json, manifest.json, a project file or a .props file with the version
     default: Cargo.toml
+  extra-manifests:
+    description: Further files that must have the same version, such as package.json or package-lock.json, one per line
+    default: ""
   changelog:
     description: Changelog file
     default: CHANGELOG.md
+  changelog-format:
+    description: Also check that every changelog section has the heading [x.y.z] - YYYY-MM-DD, English and Deutsch parts and known categories in order
+    default: "false"
   tag-prefix:
     description: Prefix of the release tag
     default: v
@@ -28,6 +34,12 @@ outputs:
   prerelease:
     description: true for 0.x versions and versions with a suffix such as -beta.1
     value: ${{ steps.version.outputs.prerelease }}
+  repository-url:
+    description: Repository address from the manifest; empty if it has none
+    value: ${{ steps.version.outputs.repository-url }}
+  homepage-url:
+    description: Website address from the manifest; empty if it has none
+    value: ${{ steps.version.outputs.homepage-url }}
 
 runs:
   using: composite
@@ -40,11 +52,14 @@ runs:
         MANIFEST_PATH: ${{ inputs.manifest-path }}
         CHANGELOG: ${{ inputs.changelog }}
         TAG_PREFIX: ${{ inputs.tag-prefix }}
+        EXTRA_MANIFESTS: ${{ inputs.extra-manifests }}
+        CHANGELOG_FORMAT: ${{ inputs.changelog-format }}
       run: |
+        arguments=(--manifest-path "$MANIFEST_PATH" --changelog "$CHANGELOG" --tag-prefix "$TAG_PREFIX" --repository "$GITHUB_REPOSITORY")
+        while IFS= read -r manifest; do
+          if [ -n "$manifest" ]; then arguments+=(--extra-manifest "$manifest"); fi
+        done <<< "$EXTRA_MANIFESTS"
+        if [ "$CHANGELOG_FORMAT" = "true" ]; then arguments+=(--changelog-format); fi
         python=python
         if python3 --version > /dev/null 2>&1; then python=python3; fi
-        "$python" "$GITHUB_ACTION_PATH/../../scripts/release.py" version \
-          --manifest-path "$MANIFEST_PATH" \
-          --changelog "$CHANGELOG" \
-          --tag-prefix "$TAG_PREFIX" \
-          --repository "$GITHUB_REPOSITORY"
+        "$python" "$GITHUB_ACTION_PATH/../../scripts/release.py" version "${arguments[@]}"
