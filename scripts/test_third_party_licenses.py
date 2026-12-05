@@ -58,8 +58,9 @@ class ChooseLicensesTests(unittest.TestCase):
                 licenses.choose_licenses(expression)
 
     def test_rejects_malformed_expression(self):
-        with self.assertRaises(licenses.LicenseError):
-            licenses.choose_licenses("(MIT OR Apache-2.0")
+        for expression in ["(MIT OR Apache-2.0", "Apache-2.0 WITH"]:
+            with self.subTest(expression=expression), self.assertRaises(licenses.LicenseError):
+                licenses.choose_licenses(expression)
 
     def test_uses_allowed_list_of_project(self):
         self.assertEqual(licenses.choose_licenses("Apache-2.0 OR GPL-2.0-only", ["GPL-2.0-only"]), ["GPL-2.0-only"])
@@ -107,6 +108,50 @@ class ProjectLicenseTests(unittest.TestCase):
         self.assertEqual(result, 1)
         shipped.assert_not_called()
         self.assertIn("GPL-2.0-only", errors.getvalue())
+
+
+# Arguments
+class ArgumentTests(unittest.TestCase):
+    def test_rejects_note_without_name(self):
+        for argument in [["--source-note", "no separator"], ["--notice-file", "=vendor/NOTICE"]]:
+            with self.subTest(argument=argument), contextlib.redirect_stderr(io.StringIO()) as errors:
+                with self.assertRaises(SystemExit) as context:
+                    licenses.main(argument)
+            self.assertEqual(context.exception.code, 2)
+            self.assertIn("expected NAME=VALUE", errors.getvalue())
+
+    def test_passes_notes_and_notice_files_on(self):
+        with mock.patch.object(licenses, "shipped_packages", return_value=[]), mock.patch.object(licenses, "build_sections") as build:
+            with contextlib.redirect_stdout(io.StringIO()):
+                result = licenses.main(["--notice-file", "ring=vendor/LICENSE=x", "--source-note", "ring=Patched"])
+        self.assertEqual(result, 0)
+        self.assertEqual(build.call_args.args[1], {"ring": ["vendor/LICENSE=x"]})
+
+
+# Tools
+class RunToolTests(unittest.TestCase):
+    def test_reports_output_of_failed_command(self):
+        failed = subprocess.CompletedProcess([], 101, "", "error: the lock file needs to be updated\n")
+        with mock.patch.object(licenses.subprocess, "run", return_value=failed):
+            with self.assertRaises(licenses.LicenseError) as context:
+                licenses.cargo_metadata(Path("Cargo.toml"), [])
+        message = str(context.exception)
+        self.assertIn("cargo metadata", message)
+        self.assertIn("exit code 101", message)
+        self.assertIn("the lock file needs to be updated", message)
+
+    def test_reports_missing_tool(self):
+        with mock.patch.object(licenses.subprocess, "run", side_effect=FileNotFoundError):
+            with self.assertRaises(licenses.LicenseError) as context:
+                licenses.nuget_assets(Path("App.csproj"))
+        self.assertIn("dotnet not found", str(context.exception))
+
+    def test_main_prints_tool_error(self):
+        failed = subprocess.CompletedProcess([], 101, "", "error: failed to parse lock file\n")
+        with mock.patch.object(licenses.subprocess, "run", return_value=failed), contextlib.redirect_stderr(io.StringIO()) as errors:
+            result = licenses.main([])
+        self.assertEqual(result, 1)
+        self.assertIn("failed to parse lock file", errors.getvalue())
 
 
 # Sections
@@ -320,6 +365,12 @@ class NuGetTests(unittest.TestCase):
             run.call_args.args[0],
             ["dotnet", "restore", str(manifest), "-p:EnableWindowsTargeting=true", "--locked-mode"],
         )
+
+    def test_reports_missing_nuspec(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(licenses.LicenseError) as context:
+                licenses.nuget_package("Sample", "1.0.0", Path(directory))
+        self.assertIn("No .nuspec file for Sample 1.0.0", str(context.exception))
 
     def test_requires_manifest_for_nuget(self):
         self.assertEqual(licenses.manifest_for("cargo", None), Path("Cargo.toml"))
