@@ -233,6 +233,33 @@ Builds an `.app` bundle on a macOS runner, signs it ad hoc and packs it with an 
 
 Inputs: `info-plist` (default `installer/macos/Info.plist`) and `output` (default `dist`). The ad-hoc signature is not a Developer ID signature; Gatekeeper still asks on the first start.
 
+### languages
+
+Checks the `.lang` files and the language tables in `LANGUAGES.md`. The program's own code that reads the files stays in the project. Checked for every file:
+
+- Header: title `# <App> language file: <English name> (<code>)` with the same app in all files, `# Category:` `standard`, `dialect` or `fun`, the AI notice, the link to `<repository>/issues` and `# Reviewed by:` (`-` or `@name, @name`).
+- The file name is a BCP 47 code (`de`, `pt-BR`, `zh-Hans`, `nds`, `de-x-amtsdt`).
+- `language.name` is set, `language.fallback` names an existing file without a loop, `language.direction` is only `rtl`.
+- Each line is `key = text`, no key twice, every key exists in `en.lang`, and placeholders such as `{name}` match the English text.
+
+The tables between `<!-- languages:start -->` and `<!-- languages:end -->` are generated from the headers, one per category, sorted by code; the text around them stays as written. The CI fails if they are out of date. In pull requests, the action lists the new and changed texts of files with a reviewer in the job summary, compared with the base branch; this is a notice, not an error.
+
+```yaml
+- uses: TripleT3005/TripleT3005/actions/languages@main
+  with:
+    name-column: Name in the menu
+    repository: ${{ steps.version.outputs.repository-url }}
+```
+
+Inputs: `lang` (default `lang`), `document` (default `LANGUAGES.md`), `name-column` (default `Name in the app`), `repository`, `extra-keys` (key patterns allowed without an English text, one per line, for example `layout.*`) and `strict-escapes` (`true` allows a backslash only as `\` or `\n`, for parsers that read both).
+
+To update the tables locally (PowerShell):
+
+```powershell
+Invoke-WebRequest https://raw.githubusercontent.com/TripleT3005/TripleT3005/main/scripts/languages.py -OutFile "$env:TEMP\languages.py" -UseBasicParsing
+python "$env:TEMP\languages.py" --name-column "Name in the menu" --write
+```
+
 ### Changes
 
 The projects use `@main`, so changes take effect everywhere at once. Keep inputs and behavior backward compatible.
@@ -467,6 +494,33 @@ Baut auf einem macOS-Runner ein `.app`-Paket, signiert es ad hoc und packt es mi
 ```
 
 Eingaben: `info-plist` (Standard `installer/macos/Info.plist`) und `output` (Standard `dist`). Die Ad-hoc-Signatur ist keine Developer-ID-Signatur; Gatekeeper fragt beim ersten Start trotzdem nach.
+
+### languages
+
+Prüft die `.lang`-Dateien und die Sprachtabellen in `LANGUAGES.md`. Der Code des Programms, der die Dateien liest, bleibt im Projekt. Geprüft wird für jede Datei:
+
+- Kopf: Titel `# <App> language file: <englischer Name> (<Code>)` mit derselben App in allen Dateien, `# Category:` `standard`, `dialect` oder `fun`, der KI-Hinweis, der Link zu `<repository>/issues` und `# Reviewed by:` (`-` oder `@name, @name`).
+- Der Dateiname ist ein BCP-47-Code (`de`, `pt-BR`, `zh-Hans`, `nds`, `de-x-amtsdt`).
+- `language.name` ist gesetzt, `language.fallback` nennt eine vorhandene Datei ohne Kreis, `language.direction` ist nur `rtl`.
+- Jede Zeile ist `Schlüssel = Text`, kein Schlüssel doppelt, jeder Schlüssel steht in `en.lang`, und Platzhalter wie `{name}` stimmen mit dem englischen Text überein.
+
+Die Tabellen zwischen `<!-- languages:start -->` und `<!-- languages:end -->` werden aus den Köpfen erzeugt, eine pro Kategorie, nach Code sortiert; der Text drumherum bleibt, wie er ist. Die CI schlägt fehl, wenn sie veraltet sind. In Pull Requests listet die Action die neuen und geänderten Texte von Dateien mit Prüfer in der Job-Zusammenfassung auf, verglichen mit dem Ziel-Branch; das ist ein Hinweis, kein Fehler.
+
+```yaml
+- uses: TripleT3005/TripleT3005/actions/languages@main
+  with:
+    name-column: Name in the menu
+    repository: ${{ steps.version.outputs.repository-url }}
+```
+
+Eingaben: `lang` (Standard `lang`), `document` (Standard `LANGUAGES.md`), `name-column` (Standard `Name in the app`), `repository`, `extra-keys` (Schlüsselmuster, die ohne englischen Text erlaubt sind, eines pro Zeile, z. B. `layout.*`) und `strict-escapes` (`true` erlaubt einen Backslash nur als `\` oder `\n`, für Parser, die beides lesen).
+
+Tabellen lokal aktualisieren (PowerShell):
+
+```powershell
+Invoke-WebRequest https://raw.githubusercontent.com/TripleT3005/TripleT3005/main/scripts/languages.py -OutFile "$env:TEMP\languages.py" -UseBasicParsing
+python "$env:TEMP\languages.py" --name-column "Name in the menu" --write
+```
 
 ### Änderungen
 
