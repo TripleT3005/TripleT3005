@@ -1,0 +1,59 @@
+name: macOS app
+description: Build an ad-hoc signed .app bundle from an Info.plist template, pack it with an Applications link into a .dmg and check the image.
+
+inputs:
+  name:
+    description: Name of the .dmg without extension, for example App-1.2.0-macos-arm64
+    required: true
+  version:
+    description: Version that replaces APP_VERSION in the Info.plist template
+    required: true
+  info-plist:
+    description: Info.plist template; CFBundleName names the bundle and the volume, CFBundleExecutable the program
+    default: installer/macos/Info.plist
+  executable:
+    description: Built program; a glob pattern must match exactly one file
+    required: true
+  icon:
+    description: .icns file stored as CFBundleIconFile; a glob pattern must match exactly one file
+    default: ""
+  resources:
+    description: Files, folders or glob patterns for Contents/Resources as SOURCE or SOURCE=TARGET, one per line
+    default: ""
+  files:
+    description: Files, folders or glob patterns beside the app in the image as SOURCE or SOURCE=TARGET, one per line
+    default: ""
+  output:
+    description: Folder for the .dmg
+    default: dist
+
+outputs:
+  dmg:
+    description: Path of the .dmg
+    value: ${{ steps.build.outputs.dmg }}
+
+runs:
+  using: composite
+  steps:
+    - name: Build and check disk image
+      id: build
+      shell: bash
+      env:
+        NAME: ${{ inputs.name }}
+        VERSION: ${{ inputs.version }}
+        INFO_PLIST: ${{ inputs.info-plist }}
+        EXECUTABLE: ${{ inputs.executable }}
+        ICON: ${{ inputs.icon }}
+        RESOURCES: ${{ inputs.resources }}
+        FILES: ${{ inputs.files }}
+        OUTPUT: ${{ inputs.output }}
+      run: |
+        arguments=(--name "$NAME" --version "$VERSION" --info-plist "$INFO_PLIST" --executable "$EXECUTABLE" --icon "$ICON" --output "$OUTPUT")
+        add_lines() {
+          while IFS= read -r line; do
+            if [ -n "$line" ]; then arguments+=("$1" "$line"); fi
+          done <<< "$2"
+        }
+        add_lines --resource "$RESOURCES"
+        add_lines --file "$FILES"
+        python3 "$GITHUB_ACTION_PATH/../../scripts/macos_app.py" "${arguments[@]}"
