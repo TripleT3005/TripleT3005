@@ -306,3 +306,59 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: test "${{ steps.wrong-version.outcome }}" = failure
+
+  minimum-versions:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Create a sample workspace with two minimum versions
+        shell: bash
+        run: |
+          mkdir -p minimum-sample
+          cd minimum-sample
+          cargo new --quiet --vcs none --lib low
+          cargo new --quiet --vcs none --lib high
+          printf '[workspace]\nmembers = ["low", "high"]\nresolver = "3"\n' > Cargo.toml
+          sed -i.bak '/^edition/a rust-version = "1.85"' low/Cargo.toml
+          sed -i.bak '/^edition/a rust-version = "1.86"' high/Cargo.toml
+          rm low/Cargo.toml.bak high/Cargo.toml.bak
+          cargo generate-lockfile
+
+      - name: Check the sample workspace with its minimum Rust version
+        id: rust
+        uses: ./actions/rust-minimum-version
+        with:
+          working-directory: minimum-sample
+          args: --workspace --all-targets --locked
+
+      - name: Verify the Rust version
+        shell: bash
+        run: test "${{ steps.rust.outputs.version }}" = 1.86
+
+      - name: Create a sample global.json
+        shell: bash
+        run: |
+          mkdir -p dotnet-sample
+          printf '{\n  "sdk": {\n    "version": "10.0.100",\n    "rollForward": "latestFeature"\n  }\n}\n' > dotnet-sample/global.json
+
+      - name: Install the minimum .NET SDK of the sample
+        id: dotnet
+        uses: ./actions/dotnet-minimum-sdk
+        with:
+          global-json: dotnet-sample/global.json
+
+      - name: Verify the .NET SDK
+        shell: bash
+        working-directory: dotnet-sample
+        run: |
+          test "${{ steps.dotnet.outputs.version }}" = 10.0.100
+          test "$(dotnet --version)" = 10.0.100
+          grep -q '"rollForward": "disable"' global.json
