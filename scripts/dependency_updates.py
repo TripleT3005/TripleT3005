@@ -26,6 +26,14 @@ class Update:
     dependency_type: str = ""
 
 
+# Versions
+def version_key(version):
+    core, _, prerelease = version.split("+", 1)[0].partition("-")
+    numbers = tuple(int(part) if part.isdigit() else 0 for part in core.split("."))
+    identifiers = tuple((0, int(part), "") if part.isdigit() else (1, 0, part) for part in prerelease.split(".") if part)
+    return numbers, not prerelease, identifiers
+
+
 # Git
 def git(*arguments, cwd=None):
     result = subprocess.run(["git", *arguments], cwd=cwd, check=True, capture_output=True, text=True, encoding="utf-8")
@@ -99,7 +107,7 @@ def shipped_updates(updates, packages):
         key = name.lower()
         if key not in versions:
             continue
-        version = update.version if update.version in versions[key] else sorted(versions[key])[-1]
+        version = update.version if update.version in versions[key] else max(versions[key], key=version_key)
         result.append(Update(names[key], version))
     return sorted(result, key=lambda update: update.name.lower())
 
