@@ -273,6 +273,7 @@ class FakeClock:
     def __init__(self):
         self.now = 0.0
         self.sleeps = []
+        self.timeouts = []
 
     def clock(self):
         return self.now
@@ -283,6 +284,10 @@ class FakeClock:
 
 
 class FakeResponse(io.BytesIO):
+    pass
+
+
+class Stall(Exception):
     pass
 
 
@@ -298,7 +303,11 @@ def fake_virustotal(answers):
     def urlopen(request, timeout):
         body = b"".join(request.data) if request.data is not None else b""
         requests.append((request, body, clock.now))
+        clock.timeouts.append(timeout)
         answer = answers.pop(0)
+        if isinstance(answer, Stall):
+            clock.now += timeout
+            raise TimeoutError("timed out")
         if isinstance(answer, Exception):
             raise answer
         return FakeResponse(answer)
@@ -371,6 +380,31 @@ class VirusTotalTests(unittest.TestCase):
         self.assertEqual(requests[1][0].full_url, "https://upload.example/one-time")
         self.assertEqual(requests[1][0].get_method(), "POST")
 
+    def test_stops_at_deadline_when_requests_stall(self):
+        client, requests, clock = fake_virustotal([b"{}", *[Stall() for _ in range(4)]])
+        self.assertEqual(release.upload_to_virustotal(client, self.files), self.files[:1])
+        self.assertEqual(len(requests), 3)
+        self.assertEqual(clock.timeouts, [120, 120, 120])
+        self.assertLessEqual(clock.now, release.VIRUSTOTAL_DEADLINE)
+        output = self.output.getvalue()
+        self.assertIn("::warning::VirusTotal upload of App-setup.exe failed: timed out; time limit reached", output)
+        self.assertIn("::warning::VirusTotal time limit reached; skipped app.deb", output)
+
+    def test_limits_request_timeout_to_remaining_time(self):
+        client, _, clock = fake_virustotal([b"{}"])
+        clock.now = release.VIRUSTOTAL_DEADLINE - 50
+        self.assertEqual(release.upload_to_virustotal(client, self.files[:1]), self.files[:1])
+        self.assertEqual(clock.timeouts, [50])
+
+    def test_starts_no_request_after_deadline(self):
+        client, requests, clock = fake_virustotal([])
+        clock.now = release.VIRUSTOTAL_DEADLINE
+        self.assertEqual(release.upload_to_virustotal(client, self.files), [])
+        self.assertEqual(requests, [])
+        output = self.output.getvalue()
+        self.assertIn("::warning::VirusTotal upload of App.zip failed: time limit reached", output)
+        self.assertIn("::warning::VirusTotal time limit reached; skipped App-setup.exe, app.deb", output)
+
     def test_command_links_only_uploaded_files(self):
         notes = write(self.directory.name, "notes.md", "Notes\n")
         scanned = Path(self.directory.name) / "scanned.md"
@@ -382,6 +416,18 @@ class VirusTotalTests(unittest.TestCase):
         self.assertIn("**App.zip:**", text)
         self.assertNotIn("**App-setup.exe:**", text)
         self.assertIn("**app.deb:**", text)
+
+    def test_command_succeeds_when_deadline_is_reached(self):
+        notes = write(self.directory.name, "notes.md", "Notes\n")
+        scanned = Path(self.directory.name) / "scanned.md"
+        client, _, _ = fake_virustotal([b"{}", *[Stall() for _ in range(4)]])
+        arguments = ["virustotal", "--notes", str(notes), "--output", str(scanned), *self.files]
+        with unittest.mock.patch.dict("os.environ", {"VT_API_KEY": "secret"}), unittest.mock.patch.object(release, "VirusTotal", return_value=client):
+            self.assertEqual(release.main(arguments), 0)
+        text = scanned.read_text(encoding="utf-8")
+        self.assertIn("**App.zip:**", text)
+        self.assertNotIn("**App-setup.exe:**", text)
+        self.assertNotIn("**app.deb:**", text)
 
     def test_command_writes_nothing_when_no_upload_succeeds(self):
         notes = write(self.directory.name, "notes.md", "Notes\n")

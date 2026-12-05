@@ -34,7 +34,9 @@ VIRUSTOTAL_DIRECT_LIMIT = 32 * 1024 * 1024
 VIRUSTOTAL_INTERVAL = 15
 VIRUSTOTAL_RETRY_DELAYS = (30, 60, 120)
 VIRUSTOTAL_RETRY_STATUSES = {429, 500, 502, 503, 504}
-VIRUSTOTAL_TIMEOUT = 600
+VIRUSTOTAL_TIMEOUT = 120
+# The upload runs after the release is published, so it must end well before the job timeout of the caller.
+VIRUSTOTAL_DEADLINE = 300
 UPLOAD_CHUNK_SIZE = 1024 * 1024
 DISCORD_DESCRIPTION_LIMIT = 4000
 DISCORD_COLOR = 0x2F6B4E
@@ -50,6 +52,10 @@ class VirusTotalError(Exception):
     def __init__(self, message, status=None):
         super().__init__(message)
         self.status = status
+
+
+class VirusTotalDeadlineError(VirusTotalError):
+    pass
 
 
 # Manifests
@@ -330,12 +336,16 @@ def error_detail(error):
 
 
 class VirusTotal:
-    def __init__(self, api_key, urlopen=urllib.request.urlopen, sleep=time.sleep, clock=time.monotonic):
+    def __init__(self, api_key, urlopen=urllib.request.urlopen, sleep=time.sleep, clock=time.monotonic, deadline=VIRUSTOTAL_DEADLINE):
         self.headers = {"x-apikey": api_key, "Accept": "application/json"}
         self.urlopen = urlopen
         self.sleep = sleep
         self.clock = clock
+        self.deadline = clock() + deadline
         self.next_request = None
+
+    def remaining(self):
+        return self.deadline - self.clock()
 
     def wait_turn(self):
         if self.next_request is not None:
@@ -348,8 +358,12 @@ class VirusTotal:
         # A request is built anew for each attempt because an upload body can only be read once.
         for delay in (*VIRUSTOTAL_RETRY_DELAYS, None):
             self.wait_turn()
+            remaining = self.remaining()
+            if remaining <= 0:
+                raise VirusTotalDeadlineError("time limit reached")
             try:
-                with self.urlopen(make_request(), timeout=VIRUSTOTAL_TIMEOUT) as response:
+                # The timeout limits each blocking socket operation, so a stalled request ends by the deadline at the latest.
+                with self.urlopen(make_request(), timeout=min(VIRUSTOTAL_TIMEOUT, remaining)) as response:
                     return response.read()
             except urllib.error.HTTPError as error:
                 failure = VirusTotalError(f"HTTP {error.code} {error_detail(error)}", error.code)
@@ -359,6 +373,8 @@ class VirusTotal:
                 failure = VirusTotalError(str(getattr(error, "reason", error)))
             if delay is None:
                 raise failure
+            if delay >= self.remaining():
+                raise VirusTotalDeadlineError(f"{failure}; time limit reached", failure.status) from failure
             print(f"VirusTotal: {failure}; retrying in {delay} s")
             self.sleep(delay)
 
@@ -377,10 +393,12 @@ def upload_to_virustotal(client, files):
             client.upload(Path(file))
         except (VirusTotalError, ValueError, KeyError, OSError) as error:
             print(f"::warning::VirusTotal upload of {Path(file).name} failed: {error}")
-            if getattr(error, "status", None) == 429:
+            deadline_reached = isinstance(error, VirusTotalDeadlineError)
+            if deadline_reached or getattr(error, "status", None) == 429:
                 skipped = ", ".join(Path(rest).name for rest in files[index + 1 :])
+                reason = "time limit reached" if deadline_reached else "quota exceeded"
                 if skipped:
-                    print(f"::warning::VirusTotal quota exceeded; skipped {skipped}")
+                    print(f"::warning::VirusTotal {reason}; skipped {skipped}")
                 break
             continue
         print(f"Uploaded {file} to VirusTotal")
