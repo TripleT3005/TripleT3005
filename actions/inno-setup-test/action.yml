@@ -1,0 +1,32 @@
+name: Inno Setup test
+description: Install and uninstall an Inno Setup installer silently, with /NOICONS and with tasks, and fail if it creates unwanted shortcuts or leaves files, registry keys, autostart entries or shortcuts behind.
+
+inputs:
+  installer:
+    description: Installer to test
+    required: true
+  tasks:
+    description: Tasks for the runs with tasks, comma separated, for example desktopicon,fileassociation; without it the installer's defaults
+    default: ""
+  start-menu:
+    description: The installer creates a Start menu entry unless /NOICONS is given
+    default: "true"
+  all-users:
+    description: Also test /ALLUSERS; GitHub's Windows runners have the administrator rights it needs
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Test installer
+      shell: bash
+      env:
+        INSTALLER: ${{ inputs.installer }}
+        TASKS: ${{ inputs.tasks }}
+        START_MENU: ${{ inputs.start-menu }}
+        ALL_USERS: ${{ inputs.all-users }}
+      run: |
+        arguments=("$INSTALLER" --tasks "$TASKS")
+        if [ "$START_MENU" != "true" ]; then arguments+=(--no-start-menu); fi
+        if [ "$ALL_USERS" = "true" ]; then arguments+=(--all-users); fi
+        python "$GITHUB_ACTION_PATH/../../scripts/inno_setup_test.py" "${arguments[@]}"

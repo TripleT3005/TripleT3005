@@ -101,6 +101,26 @@ Builds a Windows installer with Inno Setup 7 or 6 (the GitHub Windows images inc
 
 `defines` takes further preprocessor values as `NAME=VALUE`, one per line.
 
+### inno-setup-test
+
+Installs and uninstalls an Inno Setup installer silently and compares what it creates and leaves behind: Start menu and desktop entries of the user and of all users, `HKCU\Software` (without `Microsoft` and `Policies`), `HKLM\Software\Classes` (top level), the uninstall entries and the `Run` autostart values. Runs on Windows runners only, needs no administrator rights for the default runs and each run uses its own temporary program folder via `/DIR`.
+
+1. `/CURRENTUSER /NOICONS /TASKS=""`: no shortcut and no autostart entry may appear, an uninstall entry must.
+2. `/CURRENTUSER` with `tasks` (or the installer's default tasks): an uninstall entry and, unless `start-menu: "false"`, a Start menu entry must appear.
+3. With `all-users: "true"` the same with `/ALLUSERS`.
+
+After each run the uninstaller must remove everything again, including empty registry keys, and the program folder must be gone. All problems are reported together; the setup log is printed if the setup fails.
+
+```yaml
+- uses: TripleT3005/TripleT3005/actions/inno-setup-test@main
+  with:
+    installer: dist/Synopio-${{ needs.version.outputs.version }}-windows-x64-setup.exe
+    tasks: fileassociation,desktopicon
+    all-users: "true"
+```
+
+Use a test like this in the release workflow, also in the dry run of pull requests. Settings the program itself writes when it runs are not covered, as the installer test never starts it.
+
 ### linux-packages
 
 Builds a `.deb` and an `.rpm` from a folder that holds the files as installed (`STAGE/usr/bin/…`). The project stages its own files and keeps its own templates. `installer/linux/control` and the spec file use the placeholders `APP_VERSION`, `INSTALLED_SIZE` (deb only) and, with `linked-binaries`, `LINKED_LIBRARIES` (from `dpkg-shlibdeps`). The spec's `%install` copies `%{_sourcedir}/root`. A `-` in the version becomes `~`, so that pre-releases sort before the release. With `glibc-max`, every ELF file in both packages and in `check-files` must not need a newer glibc, and neither may the `.deb` dependency on `libc6` or the `.rpm` requirements. Missing tools (dpkg-dev, rpm, cpio, binutils) are installed with apt. Outputs `deb`, `rpm` and `package-version`.
@@ -270,6 +290,26 @@ Baut einen Windows-Installer mit Inno Setup 7 oder 6 (die Windows-Images von Git
 ```
 
 `defines` nimmt weitere Präprozessor-Werte als `NAME=VALUE`, einen pro Zeile.
+
+### inno-setup-test
+
+Installiert und deinstalliert einen Inno-Setup-Installer still und vergleicht, was er anlegt und zurücklässt: Startmenü- und Desktop-Einträge des Benutzers und aller Benutzer, `HKCU\Software` (ohne `Microsoft` und `Policies`), `HKLM\Software\Classes` (oberste Ebene), die Deinstallationseinträge und die `Run`-Autostartwerte. Läuft nur auf Windows-Runnern, braucht für die Standardläufe keine Administratorrechte, und jeder Lauf nutzt per `/DIR` einen eigenen temporären Programmordner.
+
+1. `/CURRENTUSER /NOICONS /TASKS=""`: Es darf keine Verknüpfung und kein Autostart-Eintrag entstehen, ein Deinstallationseintrag muss entstehen.
+2. `/CURRENTUSER` mit `tasks` (oder den Standard-Tasks des Installers): Ein Deinstallationseintrag und, außer mit `start-menu: "false"`, ein Startmenü-Eintrag müssen entstehen.
+3. Mit `all-users: "true"` dasselbe mit `/ALLUSERS`.
+
+Nach jedem Lauf muss die Deinstallation alles wieder entfernen, auch leere Registry-Schlüssel, und der Programmordner muss weg sein. Alle Probleme werden gemeinsam gemeldet; schlägt das Setup fehl, erscheint sein Log.
+
+```yaml
+- uses: TripleT3005/TripleT3005/actions/inno-setup-test@main
+  with:
+    installer: dist/Synopio-${{ needs.version.outputs.version }}-windows-x64-setup.exe
+    tasks: fileassociation,desktopicon
+    all-users: "true"
+```
+
+Gehört in den Release-Workflow, auch in den Probelauf von Pull Requests. Einstellungen, die das Programm selbst beim Start schreibt, deckt der Test nicht ab, da er es nie startet.
 
 ### linux-packages
 

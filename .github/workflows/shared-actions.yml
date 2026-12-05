@@ -396,3 +396,103 @@ jobs:
           test "${{ steps.dotnet.outputs.version }}" = 10.0.100
           test "$(dotnet --version)" = 10.0.100
           grep -q '"rollForward": "disable"' global.json
+
+  installer-test:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Create a sample installer with three variants
+        shell: bash
+        run: |
+          mkdir -p setup-test
+          echo Sample > setup-test/sample.txt
+          cat > setup-test/Sample.iss <<'ISS'
+          [Setup]
+          AppId=TripleT3005SharedActionsSample
+          AppName=Sample
+          AppVersion={#AppVersion}
+          VersionInfoVersion={#AppVersion}
+          DefaultDirName={autopf}\Sample
+          DisableProgramGroupPage=yes
+          AllowNoIcons=yes
+          PrivilegesRequired=lowest
+          PrivilegesRequiredOverridesAllowed=commandline dialog
+          UsedUserAreasWarning=no
+          OutputDir=dist
+          OutputBaseFilename={#Variant}
+          [Tasks]
+          Name: "desktopicon"; Description: "Desktop icon"; Flags: unchecked
+          Name: "autostart"; Description: "Autostart"; Flags: unchecked
+          Name: "association"; Description: "File association"
+          [Files]
+          Source: "sample.txt"; DestDir: "{app}"
+          [Icons]
+          #if Variant == "IgnoresNoIcons"
+          Name: "{autoprograms}\Sample"; Filename: "{app}\sample.txt"
+          #else
+          Name: "{autoprograms}\Sample"; Filename: "{app}\sample.txt"; Check: not WizardNoIcons
+          #endif
+          Name: "{autodesktop}\Sample"; Filename: "{app}\sample.txt"; Tasks: desktopicon
+          [Registry]
+          Root: HKA; Subkey: "Software\Classes\.triplet3005sample"; ValueType: string; ValueName: ""; ValueData: "TripleT3005.Sample"; Flags: uninsdeletevalue uninsdeletekeyifempty; Tasks: association
+          #if Variant == "LeavesKey"
+          Root: HKA; Subkey: "Software\Classes\TripleT3005.Sample"; ValueType: string; ValueName: ""; ValueData: "Sample"; Tasks: association
+          #else
+          Root: HKA; Subkey: "Software\Classes\TripleT3005.Sample"; ValueType: string; ValueName: ""; ValueData: "Sample"; Flags: uninsdeletekey; Tasks: association
+          #endif
+          Root: HKA; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "TripleT3005Sample"; ValueData: """{app}\sample.txt"""; Flags: uninsdeletevalue; Tasks: autostart
+          ISS
+
+      - name: Build the correct sample installer
+        uses: ./actions/inno-setup
+        with:
+          script: setup-test/Sample.iss
+          version: 1.0.0
+          defines: Variant=Correct
+
+      - name: Build a sample installer that ignores /NOICONS
+        uses: ./actions/inno-setup
+        with:
+          script: setup-test/Sample.iss
+          version: 1.0.0
+          defines: Variant=IgnoresNoIcons
+
+      - name: Build a sample installer that leaves a registry key behind
+        uses: ./actions/inno-setup
+        with:
+          script: setup-test/Sample.iss
+          version: 1.0.0
+          defines: Variant=LeavesKey
+
+      - name: Test the correct sample installer
+        uses: ./actions/inno-setup-test
+        with:
+          installer: setup-test/dist/Correct.exe
+          tasks: desktopicon,autostart,association
+          all-users: "true"
+
+      - name: Test the installer that ignores /NOICONS
+        id: ignores-no-icons
+        continue-on-error: true
+        uses: ./actions/inno-setup-test
+        with:
+          installer: setup-test/dist/IgnoresNoIcons.exe
+          tasks: association
+
+      - name: Test the installer that leaves a registry key behind
+        id: leaves-key
+        continue-on-error: true
+        uses: ./actions/inno-setup-test
+        with:
+          installer: setup-test/dist/LeavesKey.exe
+          tasks: association
+
+      - name: Verify that both faulty installers failed
+        shell: bash
+        run: |
+          test "${{ steps.ignores-no-icons.outcome }}" = failure
+          test "${{ steps.leaves-key.outcome }}" = failure
