@@ -188,6 +188,30 @@ Installs exactly the SDK from `global.json`, sets `rollForward` there to `disabl
 
 Input: `global-json` (default `global.json`).
 
+### archive
+
+Packs files into a `.zip` or `.tar.gz` with one top folder of the same name and then checks that the required files are inside. Each line of `files` is `SOURCE` or `SOURCE=TARGET`, relative to the workspace: a file, a folder (packed with everything below it) or a glob pattern. Without a target, an entry keeps its file or folder name; a target ending in `/` is a folder; any other target renames the file. Two sources for the same target, targets outside the archive and sources that do not exist or match nothing make it fail. The tar file stores no user or group names, and executable bits are kept on Linux and macOS. Outputs `archive`.
+
+```yaml
+- id: archive
+  uses: TripleT3005/TripleT3005/actions/archive@main
+  with:
+    name: Hoplix-${{ needs.version.outputs.version }}-linux-x64
+    files: |
+      target/release/hoplix
+      lang
+      LICENSE
+      THIRD-PARTY-LICENSES.txt
+      README.md=docs/
+    required: |
+      hoplix
+      lang/en.lang
+      LICENSE
+      THIRD-PARTY-LICENSES.txt
+```
+
+Inputs: `required` (paths inside the top folder, one per line), `format` (`zip` or `tar.gz`, default `zip` on Windows runners and `tar.gz` on the others) and `output` (default `dist`). `required` is what the archive must contain, regardless of where the files came from.
+
 ### Changes
 
 The projects use `@main`, so changes take effect everywhere at once. Keep inputs and behavior backward compatible.
@@ -377,6 +401,30 @@ Installiert genau das SDK aus `global.json`, setzt dort `rollForward` für den R
 ```
 
 Eingabe: `global-json` (Standard `global.json`).
+
+### archive
+
+Packt Dateien in ein `.zip` oder `.tar.gz` mit einem gleichnamigen Ordner darin und prüft danach, dass die nötigen Dateien enthalten sind. Jede Zeile von `files` ist `QUELLE` oder `QUELLE=ZIEL`, relativ zum Workspace: eine Datei, ein Ordner (mit allem darunter) oder ein Glob-Muster. Ohne Ziel behält ein Eintrag seinen Datei- oder Ordnernamen; ein Ziel mit `/` am Ende ist ein Ordner; jedes andere Ziel benennt die Datei um. Zwei Quellen für dasselbe Ziel, Ziele außerhalb des Archivs und Quellen, die fehlen oder auf nichts passen, lassen sie fehlschlagen. Die tar-Datei speichert keine Benutzer- und Gruppennamen, Ausführungsrechte bleiben unter Linux und macOS erhalten. Gibt `archive` aus.
+
+```yaml
+- id: archive
+  uses: TripleT3005/TripleT3005/actions/archive@main
+  with:
+    name: Hoplix-${{ needs.version.outputs.version }}-linux-x64
+    files: |
+      target/release/hoplix
+      lang
+      LICENSE
+      THIRD-PARTY-LICENSES.txt
+      README.md=docs/
+    required: |
+      hoplix
+      lang/en.lang
+      LICENSE
+      THIRD-PARTY-LICENSES.txt
+```
+
+Eingaben: `required` (Pfade im Ordner des Archivs, einer pro Zeile), `format` (`zip` oder `tar.gz`, Standard `zip` auf Windows-Runnern und `tar.gz` auf den anderen) und `output` (Standard `dist`). `required` beschreibt, was im Archiv stehen muss, unabhängig davon, woher die Dateien kamen.
 
 ### Änderungen
 

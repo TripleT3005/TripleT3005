@@ -1,0 +1,50 @@
+name: Archive
+description: Pack files into a .zip or .tar.gz with one top folder and check that required files are inside.
+
+inputs:
+  name:
+    description: Name of the top folder and of the archive without extension, for example App-1.2.0-windows-x64
+    required: true
+  files:
+    description: Files, folders or glob patterns as SOURCE or SOURCE=TARGET, one per line; a TARGET ending in / is a folder
+    required: true
+  required:
+    description: Paths inside the top folder that must be in the archive, one per line
+    default: ""
+  format:
+    description: zip or tar.gz; default zip on Windows runners and tar.gz on the others
+    default: ""
+  output:
+    description: Folder for the archive
+    default: dist
+
+outputs:
+  archive:
+    description: Path of the archive
+    value: ${{ steps.pack.outputs.archive }}
+
+runs:
+  using: composite
+  steps:
+    - name: Pack and check archive
+      id: pack
+      shell: bash
+      env:
+        NAME: ${{ inputs.name }}
+        FILES: ${{ inputs.files }}
+        REQUIRED: ${{ inputs.required }}
+        FORMAT: ${{ inputs.format }}
+        OUTPUT: ${{ inputs.output }}
+      run: |
+        arguments=(--name "$NAME" --output "$OUTPUT")
+        add_lines() {
+          while IFS= read -r line; do
+            if [ -n "$line" ]; then arguments+=("$1" "$line"); fi
+          done <<< "$2"
+        }
+        add_lines --file "$FILES"
+        add_lines --require "$REQUIRED"
+        if [ -n "$FORMAT" ]; then arguments+=(--format "$FORMAT"); fi
+        python=python
+        if python3 --version > /dev/null 2>&1; then python=python3; fi
+        "$python" "$GITHUB_ACTION_PATH/../../scripts/archive.py" "${arguments[@]}"
