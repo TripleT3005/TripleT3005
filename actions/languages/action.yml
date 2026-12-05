@@ -1,0 +1,59 @@
+name: Languages
+description: Check the .lang files, check that the language tables in LANGUAGES.md are up to date and, in pull requests, list new or changed texts of reviewed files.
+
+inputs:
+  lang:
+    description: Folder with the .lang files
+    default: lang
+  document:
+    description: Document with the language tables between <!-- languages:start --> and <!-- languages:end -->
+    default: LANGUAGES.md
+  name-column:
+    description: Heading of the column with language.name, for example Name in the menu
+    default: Name in the app
+  repository:
+    description: Repository address; every file must link to its /issues page
+    default: ""
+  extra-keys:
+    description: Key patterns allowed without an English text, for example layout.*, one per line
+    default: ""
+  strict-escapes:
+    description: "true allows a backslash only as \\\\ or \\n, for projects whose parser reads both"
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Fetch the base branch
+      id: base
+      if: github.event_name == 'pull_request'
+      shell: bash
+      env:
+        BASE_REF: ${{ github.base_ref }}
+      run: |
+        if git fetch --quiet --no-tags --depth=1 origin "$BASE_REF"; then
+          echo "ref=FETCH_HEAD" >> "$GITHUB_OUTPUT"
+        else
+          echo "::warning::Could not fetch $BASE_REF; reviewed files are not compared"
+        fi
+
+    - name: Check language files
+      shell: bash
+      env:
+        LANG_FOLDER: ${{ inputs.lang }}
+        DOCUMENT: ${{ inputs.document }}
+        NAME_COLUMN: ${{ inputs.name-column }}
+        REPOSITORY: ${{ inputs.repository }}
+        EXTRA_KEYS: ${{ inputs.extra-keys }}
+        STRICT_ESCAPES: ${{ inputs.strict-escapes }}
+        BASE: ${{ steps.base.outputs.ref }}
+      run: |
+        arguments=(--lang "$LANG_FOLDER" --document "$DOCUMENT" --name-column "$NAME_COLUMN" --repository "$REPOSITORY")
+        while IFS= read -r line; do
+          if [ -n "$line" ]; then arguments+=(--extra-key "$line"); fi
+        done <<< "$EXTRA_KEYS"
+        if [ "$STRICT_ESCAPES" = "true" ]; then arguments+=(--strict-escapes); fi
+        if [ -n "$BASE" ]; then arguments+=(--base-ref "$BASE"); fi
+        python=python
+        if python3 --version > /dev/null 2>&1; then python=python3; fi
+        "$python" "$GITHUB_ACTION_PATH/../../scripts/languages.py" "${arguments[@]}"
