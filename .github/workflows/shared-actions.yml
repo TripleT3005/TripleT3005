@@ -172,6 +172,51 @@ jobs:
         working-directory: sample
         run: sha256sum --check Cargo.toml.sha256 Cargo.lock.sha256
 
+      - name: Pack the sample crate
+        id: sample-archive
+        uses: ./actions/archive
+        with:
+          name: Sample-1.2.3
+          files: |
+            sample/Cargo.toml
+            sample/CHANGELOG.md=docs/
+            sample/src/*.rs=source/
+            sample/Cargo.lock=Cargo.lock.txt
+          required: |
+            Cargo.toml
+            docs/CHANGELOG.md
+            source/main.rs
+            Cargo.lock.txt
+
+      - name: Verify the sample archive
+        shell: bash
+        env:
+          ARCHIVE: ${{ steps.sample-archive.outputs.archive }}
+        run: |
+          python=python
+          if python3 --version > /dev/null 2>&1; then python=python3; fi
+          if [ "$RUNNER_OS" = Windows ]; then
+            test "$ARCHIVE" = dist/Sample-1.2.3.zip
+            "$python" -m zipfile -l "$ARCHIVE"
+          else
+            test "$ARCHIVE" = dist/Sample-1.2.3.tar.gz
+            "$python" -m tarfile -l "$ARCHIVE"
+          fi
+
+      - name: Pack an archive without a required file
+        id: incomplete-archive
+        continue-on-error: true
+        uses: ./actions/archive
+        with:
+          name: Incomplete
+          format: zip
+          files: sample/Cargo.toml
+          required: LICENSE
+
+      - name: Verify that the incomplete archive failed
+        shell: bash
+        run: test "${{ steps.incomplete-archive.outcome }}" = failure
+
       - name: Stage a sample Linux package
         if: runner.os == 'Linux'
         shell: bash
