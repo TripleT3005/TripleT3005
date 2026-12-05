@@ -128,14 +128,20 @@ jobs:
 
       - name: Add a changelog to the sample crate
         shell: bash
-        run: printf '# Changelog\n\n## [Unreleased]\n\n## [0.1.0] – 2026-01-01\n\n- First version.\n' > sample/CHANGELOG.md
+        run: |
+          printf '# Changelog\n\n## [Unreleased]\n\n## [0.1.0] - 2026-01-01\n\n### English\n\n#### Added\n- First version.\n\n### Deutsch\n\n#### Neu\n- Erste Version.\n' > sample/CHANGELOG.md
+          printf '{"name": "sample", "version": "0.1.0"}\n' > sample/package.json
+          sed -i.bak '/^edition/a repository = "https://github.com/TripleT3005/sample"' sample/Cargo.toml
+          rm sample/Cargo.toml.bak
 
       - name: Read the release version of the sample crate
         id: sample-version
         uses: ./actions/release-version
         with:
           manifest-path: sample/Cargo.toml
+          extra-manifests: sample/package.json
           changelog: sample/CHANGELOG.md
+          changelog-format: "true"
           tag-prefix: shared-actions-sample-v
 
       - name: Verify the release version
@@ -148,6 +154,8 @@ jobs:
           test "${{ steps.sample-version.outputs.tag }}" = shared-actions-sample-v0.1.0
           test "${{ steps.sample-version.outputs.exists }}" = false
           test "${{ steps.sample-version.outputs.prerelease }}" = true
+          test "${{ steps.sample-version.outputs.repository-url }}" = https://github.com/TripleT3005/sample
+          test -z "${{ steps.sample-version.outputs.homepage-url }}"
 
       - name: Publish the sample crate as a dry run
         uses: ./actions/publish-release
