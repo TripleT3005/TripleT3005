@@ -126,6 +126,30 @@ Builds a `.deb` and an `.rpm` from a folder that holds the files as installed (`
 
 `replacements` takes further placeholders as `KEY=VALUE`, one per line. The glibc limit only holds if the program is built on a system with that glibc, for example in an `ubuntu:22.04` container.
 
+### rust-minimum-version
+
+Installs the Rust version from `rust-version` and runs `cargo check` with it. In a workspace it takes the highest `rust-version` of all members. Fails if no package sets one. Outputs `version`. System libraries the build needs are installed by the project beforehand.
+
+```yaml
+- uses: TripleT3005/TripleT3005/actions/rust-minimum-version@main
+  with:
+    args: --workspace --all-targets --locked
+```
+
+Inputs: `working-directory` (folder with the `Cargo.toml`, default `.`) and `args` (default `--all-targets --locked`).
+
+### dotnet-minimum-sdk
+
+Installs exactly the SDK from `global.json`, sets `rollForward` there to `disable` for the rest of the job and checks that `dotnet --version` matches. Restore, build and test with this SDK stay in the project's workflow. Outputs `version`.
+
+```yaml
+- uses: TripleT3005/TripleT3005/actions/dotnet-minimum-sdk@main
+- run: dotnet restore Synopio.slnx --locked-mode
+- run: dotnet build Synopio.slnx --no-restore -c Release -warnaserror
+```
+
+Input: `global-json` (default `global.json`).
+
 ### Changes
 
 The projects use `@main`, so changes take effect everywhere at once. Keep inputs and behavior backward compatible.
@@ -253,6 +277,30 @@ Baut ein `.deb` und ein `.rpm` aus einem Ordner, der die Dateien wie installiert
 ```
 
 `replacements` nimmt weitere Platzhalter als `KEY=VALUE`, einen pro Zeile. Die glibc-Grenze hält nur, wenn das Programm auf einem System mit dieser glibc gebaut wird, etwa in einem `ubuntu:22.04`-Container.
+
+### rust-minimum-version
+
+Installiert die Rust-Version aus `rust-version` und führt damit `cargo check` aus. In einem Workspace nimmt sie die höchste `rust-version` aller Mitglieder. Schlägt fehl, wenn kein Paket eine angibt. Gibt `version` aus. Systembibliotheken, die der Build braucht, installiert das Projekt vorher selbst.
+
+```yaml
+- uses: TripleT3005/TripleT3005/actions/rust-minimum-version@main
+  with:
+    args: --workspace --all-targets --locked
+```
+
+Eingaben: `working-directory` (Ordner mit der `Cargo.toml`, Standard `.`) und `args` (Standard `--all-targets --locked`).
+
+### dotnet-minimum-sdk
+
+Installiert genau das SDK aus `global.json`, setzt dort `rollForward` für den Rest des Jobs auf `disable` und prüft, dass `dotnet --version` passt. Restore, Build und Test mit diesem SDK bleiben im Workflow des Projekts. Gibt `version` aus.
+
+```yaml
+- uses: TripleT3005/TripleT3005/actions/dotnet-minimum-sdk@main
+- run: dotnet restore Synopio.slnx --locked-mode
+- run: dotnet build Synopio.slnx --no-restore -c Release -warnaserror
+```
+
+Eingabe: `global-json` (Standard `global.json`).
 
 ### Änderungen
 

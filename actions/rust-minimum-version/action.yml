@@ -1,0 +1,47 @@
+name: Rust minimum version
+description: Install the Rust version named in rust-version and check the project with it.
+
+inputs:
+  working-directory:
+    description: Folder with the Cargo.toml of the package or workspace
+    default: .
+  args:
+    description: Arguments for cargo check, for example --workspace --all-targets --locked
+    default: --all-targets --locked
+
+outputs:
+  version:
+    description: Rust version that was installed; the highest rust-version of all workspace members
+    value: ${{ steps.install.outputs.version }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install the minimum Rust version
+      id: install
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        python=python
+        if python3 --version > /dev/null 2>&1; then python=python3; fi
+        version=$(cargo metadata --no-deps --format-version 1 | "$python" -c '
+        import json, sys
+        versions = [package["rust_version"] for package in json.load(sys.stdin)["packages"] if package.get("rust_version")]
+        print(max(versions, key=lambda version: [int(part) for part in version.split(".")]) if versions else "")
+        ')
+        if [ -z "$version" ]; then
+          echo "::error::No package in $PWD sets rust-version"
+          exit 1
+        fi
+        rustup toolchain install "$version" --profile minimal
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+
+    - name: Check with the minimum Rust version
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        VERSION: ${{ steps.install.outputs.version }}
+        ARGS: ${{ inputs.args }}
+      run: |
+        read -ra arguments <<< "$ARGS"
+        cargo "+$VERSION" check "${arguments[@]}"

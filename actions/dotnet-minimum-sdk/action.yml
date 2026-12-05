@@ -1,0 +1,56 @@
+name: .NET minimum SDK
+description: Install exactly the SDK named in global.json and pin it for the rest of the job, so that restore, build and test run with the minimum SDK.
+
+inputs:
+  global-json:
+    description: Path of global.json
+    default: global.json
+
+outputs:
+  version:
+    description: SDK version from global.json
+    value: ${{ steps.pin.outputs.version }}
+
+runs:
+  using: composite
+  steps:
+    - name: Pin the SDK from global.json
+      id: pin
+      shell: bash
+      env:
+        GLOBAL_JSON: ${{ inputs.global-json }}
+      run: |
+        python=python
+        if python3 --version > /dev/null 2>&1; then python=python3; fi
+        # latestFeature or similar would pick the newest SDK on the runner instead of the minimum.
+        version=$("$python" - "$GLOBAL_JSON" <<'PYTHON'
+        import json, sys
+        from pathlib import Path
+        path = Path(sys.argv[1])
+        settings = json.loads(path.read_text(encoding="utf-8-sig"))
+        sdk = settings.get("sdk", {})
+        if not sdk.get("version"):
+            sys.exit(f"{path} has no sdk.version")
+        sdk["rollForward"] = "disable"
+        path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8", newline="\n")
+        print(sdk["version"])
+        PYTHON
+        )
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+
+    - uses: actions/setup-dotnet@v6
+      with:
+        dotnet-version: ${{ steps.pin.outputs.version }}
+
+    - name: Check the SDK version
+      shell: bash
+      env:
+        GLOBAL_JSON: ${{ inputs.global-json }}
+        EXPECTED: ${{ steps.pin.outputs.version }}
+      run: |
+        actual=$(cd "$(dirname "$GLOBAL_JSON")" && dotnet --version)
+        if [ "$actual" != "$EXPECTED" ]; then
+          echo "::error::Expected the SDK $EXPECTED from $GLOBAL_JSON, got $actual"
+          exit 1
+        fi
+        echo "Using the SDK $actual"
