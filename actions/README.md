@@ -212,6 +212,27 @@ Packs files into a `.zip` or `.tar.gz` with one top folder of the same name and 
 
 Inputs: `required` (paths inside the top folder, one per line), `format` (`zip` or `tar.gz`, default `zip` on Windows runners and `tar.gz` on the others) and `output` (default `dist`). `required` is what the archive must contain, regardless of where the files came from.
 
+### macos-app
+
+Builds an `.app` bundle on a macOS runner, signs it ad hoc and packs it with an `Applications` link into a `.dmg`. The Info.plist template sets the names: `CFBundleName` names the bundle and the volume, `CFBundleExecutable` the program in `Contents/MacOS`, `CFBundleIconFile` the icon in `Contents/Resources` (`.icns` is added if missing). `APP_VERSION` in the template becomes the version. Before building, it checks that the bundle keys are set, that `CFBundlePackageType` is `APPL` and that both version keys carry the version. Afterwards it verifies the signature and the image, mounts it and checks that every file arrived. `executable` and `icon` may be glob patterns that must match exactly one file, for example an icon that `build.rs` writes. `resources` and `files` take `SOURCE` or `SOURCE=TARGET` like `archive`. Outputs `dmg`.
+
+```yaml
+- uses: TripleT3005/TripleT3005/actions/macos-app@main
+  with:
+    name: StreamXtras-${{ needs.version.outputs.version }}-macos-arm64
+    version: ${{ needs.version.outputs.version }}
+    executable: companion/target/release/streamxtras
+    icon: companion/target/release/StreamXtras.icns
+    resources: web
+    files: |
+      LICENSE
+      THIRD-PARTY-LICENSES.txt
+      README.md
+      CHANGELOG.md
+```
+
+Inputs: `info-plist` (default `installer/macos/Info.plist`) and `output` (default `dist`). The ad-hoc signature is not a Developer ID signature; Gatekeeper still asks on the first start.
+
 ### Changes
 
 The projects use `@main`, so changes take effect everywhere at once. Keep inputs and behavior backward compatible.
@@ -425,6 +446,27 @@ Packt Dateien in ein `.zip` oder `.tar.gz` mit einem gleichnamigen Ordner darin 
 ```
 
 Eingaben: `required` (Pfade im Ordner des Archivs, einer pro Zeile), `format` (`zip` oder `tar.gz`, Standard `zip` auf Windows-Runnern und `tar.gz` auf den anderen) und `output` (Standard `dist`). `required` beschreibt, was im Archiv stehen muss, unabhängig davon, woher die Dateien kamen.
+
+### macos-app
+
+Baut auf einem macOS-Runner ein `.app`-Paket, signiert es ad hoc und packt es mit einem `Applications`-Link in ein `.dmg`. Die Info.plist-Vorlage legt die Namen fest: `CFBundleName` benennt Paket und Volume, `CFBundleExecutable` das Programm in `Contents/MacOS`, `CFBundleIconFile` das Icon in `Contents/Resources` (`.icns` wird ergänzt, falls es fehlt). `APP_VERSION` in der Vorlage wird zur Version. Vor dem Bau prüft sie, dass die Paketschlüssel gesetzt sind, `CFBundlePackageType` `APPL` ist und beide Versionsschlüssel die Version tragen. Danach prüft sie Signatur und Image, bindet es ein und prüft, dass jede Datei angekommen ist. `executable` und `icon` dürfen Glob-Muster sein, die auf genau eine Datei passen müssen, z. B. ein Icon, das `build.rs` schreibt. `resources` und `files` nehmen `QUELLE` oder `QUELLE=ZIEL` wie bei `archive`. Gibt `dmg` aus.
+
+```yaml
+- uses: TripleT3005/TripleT3005/actions/macos-app@main
+  with:
+    name: StreamXtras-${{ needs.version.outputs.version }}-macos-arm64
+    version: ${{ needs.version.outputs.version }}
+    executable: companion/target/release/streamxtras
+    icon: companion/target/release/StreamXtras.icns
+    resources: web
+    files: |
+      LICENSE
+      THIRD-PARTY-LICENSES.txt
+      README.md
+      CHANGELOG.md
+```
+
+Eingaben: `info-plist` (Standard `installer/macos/Info.plist`) und `output` (Standard `dist`). Die Ad-hoc-Signatur ist keine Developer-ID-Signatur; Gatekeeper fragt beim ersten Start trotzdem nach.
 
 ### Änderungen
 

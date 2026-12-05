@@ -541,3 +541,88 @@ jobs:
         run: |
           test "${{ steps.ignores-no-icons.outcome }}" = failure
           test "${{ steps.leaves-key.outcome }}" = failure
+
+  macos-app:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Create a sample program
+        run: |
+          mkdir -p mac-sample/build/out mac-sample/web
+          cd mac-sample
+          printf '#include <stdio.h>\nint main(void) { puts("sample"); return 0; }\n' > main.c
+          cc -o build/sample main.c
+          printf 'icns' > build/out/Sample.icns
+          printf '<p>sample</p>\n' > web/index.html
+          printf 'license\n' > LICENSE
+          cat > Info.plist <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleExecutable</key>
+            <string>Sample</string>
+            <key>CFBundleIconFile</key>
+            <string>Sample</string>
+            <key>CFBundleIdentifier</key>
+            <string>io.github.triplet3005.sample</string>
+            <key>CFBundleName</key>
+            <string>Sample</string>
+            <key>CFBundlePackageType</key>
+            <string>APPL</string>
+            <key>CFBundleShortVersionString</key>
+            <string>APP_VERSION</string>
+            <key>CFBundleVersion</key>
+            <string>APP_VERSION</string>
+          </dict>
+          </plist>
+          PLIST
+          sed 's/APP_VERSION/1.0.0/' Info.plist > Fixed.plist
+
+      - name: Build the sample disk image
+        id: sample-dmg
+        uses: ./actions/macos-app
+        with:
+          name: Sample-1.2.3-macos-arm64
+          version: 1.2.3
+          info-plist: mac-sample/Info.plist
+          executable: mac-sample/build/sample
+          icon: mac-sample/build/*/Sample.icns
+          resources: mac-sample/web
+          files: mac-sample/LICENSE
+
+      - name: Verify the sample disk image
+        env:
+          DMG: ${{ steps.sample-dmg.outputs.dmg }}
+        run: |
+          test "$DMG" = dist/Sample-1.2.3-macos-arm64.dmg
+          mount=$(mktemp -d)
+          hdiutil attach "$DMG" -readonly -nobrowse -mountpoint "$mount"
+          app="$mount/Sample.app"
+          test "$("$app/Contents/MacOS/Sample")" = sample
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = 1.2.3
+          test -f "$app/Contents/Resources/Sample.icns"
+          test -f "$app/Contents/Resources/web/index.html"
+          test -f "$mount/LICENSE"
+          test "$(readlink "$mount/Applications")" = /Applications
+          hdiutil detach "$mount"
+
+      - name: Build a disk image with a fixed version in the Info.plist
+        id: fixed-version
+        continue-on-error: true
+        uses: ./actions/macos-app
+        with:
+          name: Fixed
+          version: 1.2.3
+          info-plist: mac-sample/Fixed.plist
+          executable: mac-sample/build/sample
+          icon: mac-sample/build/out/Sample.icns
+
+      - name: Verify that the fixed version failed
+        run: |
+          test "${{ steps.fixed-version.outcome }}" = failure
+          test ! -e dist/Fixed.dmg
