@@ -126,6 +126,24 @@ Builds a `.deb` and an `.rpm` from a folder that holds the files as installed (`
 
 `replacements` takes further placeholders as `KEY=VALUE`, one per line. The glibc limit only holds if the program is built on a system with that glibc, for example in an `ubuntu:22.04` container.
 
+After building, the action always checks that both packages carry the package version. Further checks, each with one entry per line:
+
+- `required-files`: installed paths both packages must contain.
+- `license-files`: license files both packages must contain; the `.rpm` must mark them as `%license`, because systems that install no documentation (`tsflags=nodocs`, the default in Fedora container images) skip other files under `/usr/share/doc`.
+- `rpm-requires`: libraries the `.rpm` must require, for example `libudev.so.1`.
+- `install-test: "true"`: installs the `.deb` with apt (with `sudo` unless running as root), checks that every file from `required-files` and `license-files` exists and is not empty, that files under `/usr/bin` are executable, that the `linked-binaries` miss no library and that `.desktop` files pass `desktop-file-validate`, then removes the package again. In Ubuntu container images it deletes `/etc/dpkg/dpkg.cfg.d/excludes` first, which would leave out `/usr/share/doc`. Checks of the program itself, such as starting it, stay in the project.
+
+```yaml
+    required-files: |
+      /usr/bin/hoplix
+      /usr/share/applications/hoplix.desktop
+    license-files: |
+      /usr/share/doc/hoplix/LICENSE
+      /usr/share/doc/hoplix/THIRD-PARTY-LICENSES.txt
+    rpm-requires: libxkbcommon.so.0
+    install-test: "true"
+```
+
 ### rust-minimum-version
 
 Installs the Rust version from `rust-version` and runs `cargo check` with it. In a workspace it takes the highest `rust-version` of all members. Fails if no package sets one. Outputs `version`. System libraries the build needs are installed by the project beforehand.
@@ -277,6 +295,24 @@ Baut ein `.deb` und ein `.rpm` aus einem Ordner, der die Dateien wie installiert
 ```
 
 `replacements` nimmt weitere Platzhalter als `KEY=VALUE`, einen pro Zeile. Die glibc-Grenze hält nur, wenn das Programm auf einem System mit dieser glibc gebaut wird, etwa in einem `ubuntu:22.04`-Container.
+
+Nach dem Bauen prüft die Action immer, dass beide Pakete die Paketversion tragen. Weitere Prüfungen, jeweils ein Eintrag pro Zeile:
+
+- `required-files`: installierte Pfade, die beide Pakete enthalten müssen.
+- `license-files`: Lizenzdateien, die beide Pakete enthalten müssen; das `.rpm` muss sie als `%license` markieren, weil Systeme ohne Dokumentation (`tsflags=nodocs`, Standard in Fedora-Container-Images) andere Dateien unter `/usr/share/doc` auslassen.
+- `rpm-requires`: Bibliotheken, die das `.rpm` voraussetzen muss, z. B. `libudev.so.1`.
+- `install-test: "true"`: installiert das `.deb` per apt (mit `sudo`, außer als root), prüft, dass jede Datei aus `required-files` und `license-files` vorhanden und nicht leer ist, dass Dateien unter `/usr/bin` ausführbar sind, dass den `linked-binaries` keine Bibliothek fehlt und dass `.desktop`-Dateien `desktop-file-validate` bestehen, und entfernt das Paket danach wieder. In Ubuntu-Container-Images löscht sie vorher `/etc/dpkg/dpkg.cfg.d/excludes`, das sonst `/usr/share/doc` auslässt. Prüfungen des Programms selbst, etwa ein Start, bleiben im Projekt.
+
+```yaml
+    required-files: |
+      /usr/bin/hoplix
+      /usr/share/applications/hoplix.desktop
+    license-files: |
+      /usr/share/doc/hoplix/LICENSE
+      /usr/share/doc/hoplix/THIRD-PARTY-LICENSES.txt
+    rpm-requires: libxkbcommon.so.0
+    install-test: "true"
+```
 
 ### rust-minimum-version
 

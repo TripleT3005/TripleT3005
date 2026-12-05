@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 import argparse
+import io
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 from pathlib import Path
 
@@ -151,6 +153,87 @@ def glibc_problems(maximum, binaries, deb, rpm):
     return problems
 
 
+# Contents
+def absolute(path):
+    return "/" + str(path).removeprefix("./").lstrip("/")
+
+
+def deb_contents(deb):
+    archive = subprocess.run(["dpkg-deb", "--fsys-tarfile", str(deb)], capture_output=True, check=True).stdout
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        return {absolute(member.name) for member in tar.getmembers() if not member.isdir()}
+
+
+def rpm_lines(rpm, *query):
+    return {line.strip() for line in run(["rpm", "-qp", *query, str(rpm)]).splitlines() if line.strip()}
+
+
+def content_problems(deb, rpm, version, required, licenses, rpm_requires):
+    problems = []
+    deb_version = run(["dpkg-deb", "--field", str(deb), "Version"]).strip()
+    if deb_version != version:
+        problems.append(f"the .deb has the version {deb_version}, expected {version}")
+    rpm_version = run(["rpm", "-qp", "--queryformat", "%{VERSION}", str(rpm)]).strip()
+    if rpm_version != version:
+        problems.append(f"the .rpm has the version {rpm_version}, expected {version}")
+    deb_files = deb_contents(deb)
+    rpm_files = rpm_lines(rpm, "-l")
+    rpm_licenses = rpm_lines(rpm, "-L")
+    for path in map(absolute, [*required, *licenses]):
+        if path not in deb_files:
+            problems.append(f"the .deb does not contain {path}")
+        if path not in rpm_files:
+            problems.append(f"the .rpm does not contain {path}")
+    for path in map(absolute, licenses):
+        # Without %license, rpm skips the file on systems that install no documentation (tsflags=nodocs).
+        if path in rpm_files and path not in rpm_licenses:
+            problems.append(f"the .rpm does not mark {path} as %license")
+    requires = "\n".join(rpm_lines(rpm, "-R"))
+    for library in rpm_requires:
+        if library not in requires:
+            problems.append(f"the .rpm does not require {library}")
+    return problems
+
+
+# Installation
+def as_root(command):
+    return command if os.geteuid() == 0 else ["sudo", *command]
+
+
+def apt(*arguments):
+    return run(as_root(["env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "-y", "-qq", *arguments]))
+
+
+def install_problems(name, deb, files, linked):
+    # Ubuntu container images exclude /usr/share/doc from installed packages while this filter exists.
+    excludes = Path("/etc/dpkg/dpkg.cfg.d/excludes")
+    if excludes.exists():
+        run(as_root(["rm", "-f", str(excludes)]))
+    apt("update")
+    if shutil.which("desktop-file-validate") is None and any(path.endswith(".desktop") for path in files):
+        apt("install", "--no-install-recommends", "desktop-file-utils")
+    apt("install", str(deb))
+    problems = []
+    try:
+        for path in files:
+            installed = Path(path)
+            if not installed.is_file() or installed.stat().st_size == 0:
+                problems.append(f"the installed .deb has no {path} or it is empty")
+            elif path.startswith("/usr/bin/") and not os.access(installed, os.X_OK):
+                problems.append(f"the installed {path} is not executable")
+            elif path.endswith(".desktop"):
+                result = subprocess.run(["desktop-file-validate", path], capture_output=True, text=True)
+                if result.returncode != 0:
+                    problems.append(f"the installed {path} is not valid: {(result.stdout + result.stderr).strip()}")
+        for path in map(absolute, linked):
+            missing = [line.strip() for line in run(["ldd", path]).splitlines() if "not found" in line]
+            if missing:
+                problems.append(f"the installed {path} misses libraries: {', '.join(missing)}")
+    finally:
+        apt("purge", name)
+    return problems
+
+
 # Entry point
 def write_outputs(values):
     path = os.environ.get("GITHUB_OUTPUT")
@@ -173,6 +256,10 @@ def main(arguments=None):
     parser.add_argument("--glibc-max", help="newest glibc version the packaged binaries may need")
     parser.add_argument("--check", action="append", default=[], type=Path, help="further ELF file for the glibc check")
     parser.add_argument("--output", default=Path("dist"), type=Path, help="folder for the packages")
+    parser.add_argument("--require", action="append", default=[], help="installed path both packages must contain")
+    parser.add_argument("--license", action="append", default=[], help="installed license file; the .rpm must mark it as %%license")
+    parser.add_argument("--rpm-requires", action="append", default=[], help="text the requirements of the .rpm must contain, e.g. libudev.so.1")
+    parser.add_argument("--install-test", action="store_true", help="install the .deb with apt, check the files and remove it again")
     options = parser.parse_args(arguments)
     # dpkg-shlibdeps runs in a temporary folder, so relative paths would point there.
     options.stage = options.stage.resolve()
@@ -192,6 +279,9 @@ def main(arguments=None):
             deb = build_deb(options.name, version, options.stage, control, values, work, options.output)
             rpm = build_rpm(options.stage, spec, values, work, options.output)
             print(f"Built {deb} and {rpm}")
+            problems = content_problems(deb, rpm, version, options.require, options.license, options.rpm_requires)
+            if problems:
+                raise PackageError("\n".join(problems))
             if options.glibc_max:
                 deb_root, rpm_root = unpack(deb, rpm, work)
                 binaries = [*elf_files(deb_root), *elf_files(rpm_root), *options.check]
@@ -200,6 +290,12 @@ def main(arguments=None):
                 problems = glibc_problems(options.glibc_max, binaries, deb, rpm)
                 if problems:
                     raise PackageError("\n".join(problems))
+        if options.install_test:
+            files = [absolute(path) for path in [*options.require, *options.license]]
+            problems = install_problems(options.name, deb, files, options.linked)
+            if problems:
+                raise PackageError("\n".join(problems))
+            print(f"Installed and removed {deb}")
         write_outputs({"deb": deb, "rpm": rpm, "package-version": version})
     except (PackageError, OSError, subprocess.CalledProcessError) as error:
         print(f"::error::{error}".replace("\n", "%0A"), file=sys.stderr)

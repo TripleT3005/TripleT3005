@@ -1,5 +1,5 @@
 name: Linux packages
-description: Build a .deb and an .rpm from a staged file tree, fill in the version, size and linked libraries, and optionally check the newest glibc the binaries need.
+description: Build a .deb and an .rpm from a staged file tree, fill in the version, size and linked libraries, check their version and contents, and optionally check the newest glibc the binaries need and install the .deb as a test.
 
 inputs:
   name:
@@ -29,6 +29,18 @@ inputs:
   check-files:
     description: Further ELF files for the glibc check, for example the binaries of a tar archive, one per line
     default: ""
+  required-files:
+    description: Installed paths both packages must contain, for example /usr/bin/NAME, one per line
+    default: ""
+  license-files:
+    description: Installed license files both packages must contain; the .rpm must mark them as %license, one per line
+    default: ""
+  rpm-requires:
+    description: Libraries the requirements of the .rpm must name, for example libudev.so.1, one per line
+    default: ""
+  install-test:
+    description: Install the .deb with apt, check required-files and license-files, look for missing libraries of linked-binaries, validate .desktop files and remove the package again
+    default: "false"
   output:
     description: Folder for the packages
     default: dist
@@ -75,6 +87,10 @@ runs:
         GLIBC_MAX: ${{ inputs.glibc-max }}
         CHECK_FILES: ${{ inputs.check-files }}
         OUTPUT: ${{ inputs.output }}
+        REQUIRED_FILES: ${{ inputs.required-files }}
+        LICENSE_FILES: ${{ inputs.license-files }}
+        RPM_REQUIRES: ${{ inputs.rpm-requires }}
+        INSTALL_TEST: ${{ inputs.install-test }}
       run: |
         arguments=(--name "$NAME" --version "$VERSION" --stage "$STAGE" --control "$CONTROL" --spec "$SPEC" --output "$OUTPUT")
         add_lines() {
@@ -85,5 +101,9 @@ runs:
         add_lines --replace "$REPLACEMENTS"
         add_lines --linked "$LINKED_BINARIES"
         add_lines --check "$CHECK_FILES"
+        add_lines --require "$REQUIRED_FILES"
+        add_lines --license "$LICENSE_FILES"
+        add_lines --rpm-requires "$RPM_REQUIRES"
         if [ -n "$GLIBC_MAX" ]; then arguments+=(--glibc-max "$GLIBC_MAX"); fi
+        if [ "$INSTALL_TEST" = "true" ]; then arguments+=(--install-test); fi
         python3 "$GITHUB_ACTION_PATH/../../scripts/linux_packages.py" "${arguments[@]}"

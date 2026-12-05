@@ -94,5 +94,57 @@ class FileTests(unittest.TestCase):
         self.assertTrue(seen[0].is_absolute(), seen[0])
 
 
+# Contents
+class ContentTests(unittest.TestCase):
+    def check(self, rpm_files, rpm_licenses, deb_files=None, version="1.0.0", requires="libc.so.6()(64bit)"):
+        answers = {
+            ("dpkg-deb", "--field"): version + "\n",
+            ("rpm", "-qp", "--queryformat"): version,
+            ("rpm", "-qp", "-l"): "\n".join(rpm_files) + "\n",
+            ("rpm", "-qp", "-L"): "\n".join(rpm_licenses) + "\n",
+            ("rpm", "-qp", "-R"): requires + "\n",
+        }
+
+        def answer(command, **options):
+            return next(text for prefix, text in answers.items() if tuple(command[: len(prefix)]) == prefix)
+
+        contents = set(rpm_files if deb_files is None else deb_files)
+        with mock.patch.object(packages, "run", answer), mock.patch.object(packages, "deb_contents", lambda deb: contents):
+            return packages.content_problems(
+                "app.deb", "app.rpm", "1.0.0", ["usr/bin/app"], ["/usr/share/doc/app/LICENSE"], ["libc.so.6"]
+            )
+
+    def test_normalizes_installed_paths(self):
+        self.assertEqual(packages.absolute("./usr/bin/app"), "/usr/bin/app")
+        self.assertEqual(packages.absolute("usr/bin/app"), "/usr/bin/app")
+        self.assertEqual(packages.absolute("/usr/share/.hidden"), "/usr/share/.hidden")
+
+    def test_accepts_complete_packages(self):
+        files = ["/usr/bin/app", "/usr/share/doc/app/LICENSE"]
+        self.assertEqual(self.check(files, ["/usr/share/doc/app/LICENSE"]), [])
+
+    def test_reports_license_without_license_flag(self):
+        files = ["/usr/bin/app", "/usr/share/doc/app/LICENSE"]
+        self.assertEqual(self.check(files, []), ["the .rpm does not mark /usr/share/doc/app/LICENSE as %license"])
+
+    def test_reports_missing_files_per_package(self):
+        problems = self.check(["/usr/bin/app"], [], deb_files=["/usr/share/doc/app/LICENSE"])
+        self.assertIn("the .deb does not contain /usr/bin/app", problems)
+        self.assertIn("the .rpm does not contain /usr/share/doc/app/LICENSE", problems)
+        self.assertNotIn("the .rpm does not mark /usr/share/doc/app/LICENSE as %license", problems)
+
+    def test_reports_wrong_version_and_missing_requirement(self):
+        files = ["/usr/bin/app", "/usr/share/doc/app/LICENSE"]
+        problems = self.check(files, ["/usr/share/doc/app/LICENSE"], version="0.9.0", requires="libm.so.6()(64bit)")
+        self.assertEqual(
+            problems,
+            [
+                "the .deb has the version 0.9.0, expected 1.0.0",
+                "the .rpm has the version 0.9.0, expected 1.0.0",
+                "the .rpm does not require libc.so.6",
+            ],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
