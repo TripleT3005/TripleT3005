@@ -82,7 +82,9 @@ jobs:
           # Runs started in this repository test their own commit; callers always get main.
           ref: ${{ github.repository == 'TripleT3005/TripleT3005' && github.sha || 'main' }}
           path: .shared
-          sparse-checkout: scripts/release.py
+          sparse-checkout: |
+            scripts/release.py
+            scripts/github_actions.py
           sparse-checkout-cone-mode: false
           persist-credentials: false
 

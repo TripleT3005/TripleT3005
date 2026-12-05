@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 import argparse
 import glob
-import os
 import sys
 import tarfile
 import zipfile
 from pathlib import Path, PurePosixPath
+
+from github_actions import write_outputs
 
 # Constants
 FORMATS = ("zip", "tar.gz")
@@ -104,13 +105,6 @@ def missing_files(contents, folder, required):
 
 
 # Main
-def write_output(values):
-    path = os.environ.get("GITHUB_OUTPUT")
-    if path:
-        with open(path, "a", encoding="utf-8") as handle:
-            handle.writelines(f"{key}={value}\n" for key, value in values.items())
-
-
 def main(arguments=None):
     parser = argparse.ArgumentParser(description="Pack files into a .zip or .tar.gz with one top folder and check its contents.")
     parser.add_argument("--name", required=True, help="Name of the top folder and of the archive without extension")
@@ -136,7 +130,7 @@ def main(arguments=None):
     for destination, path in pairs:
         print(f"{options.name}/{destination} <- {path}")
     print(f"Packed {archive}")
-    write_output({"archive": archive.as_posix()})
+    write_outputs({"archive": archive.as_posix()})
     return 0
 
 
