@@ -107,6 +107,18 @@ class ShippedUpdatesTests(unittest.TestCase):
         result = updates.shipped_updates(collected, [package("ureq", "3.7.0")])
         self.assertEqual(result, [updates.Update("ureq", "3.7.0")])
 
+    def test_picks_numerically_newest_locked_version(self):
+        collected = updates.collect_updates([UREQ_MESSAGE])
+        result = updates.shipped_updates(collected, [package("ureq", "1.9.0"), package("ureq", "1.10.0")])
+        self.assertEqual(result, [updates.Update("ureq", "1.10.0")])
+
+
+class VersionKeyTests(unittest.TestCase):
+    def test_orders_versions_like_semver(self):
+        versions = ["1.10.0", "1.2.0", "1.10.0-rc.1", "1.10.0-beta.11", "1.10.0-beta.2", "1.9.0+build.5", "1.10.0-beta"]
+        expected = ["1.2.0", "1.9.0+build.5", "1.10.0-beta", "1.10.0-beta.2", "1.10.0-beta.11", "1.10.0-rc.1", "1.10.0"]
+        self.assertEqual(sorted(versions, key=updates.version_key), expected)
+
 
 # Changelog
 class ChangelogTests(unittest.TestCase):
