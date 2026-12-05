@@ -13,8 +13,14 @@ RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 SILENT = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
 SETUP_TIMEOUT = 600
 UNINSTALL_TIMEOUT = 180
-# Subtrees of HKCU\Software that Windows and the runner change on their own.
-SKIPPED_USER_KEYS = {r"Software\Microsoft", r"Software\Policies", r"Software\Classes\Local Settings"}
+# Subtrees of HKCU\Software that Windows and the runner change on their own;
+# the shell adds AppUserModelId keys whenever a program shows a tray icon.
+SKIPPED_USER_KEYS = {
+    r"Software\Microsoft",
+    r"Software\Policies",
+    r"Software\Classes\Local Settings",
+    r"Software\Classes\AppUserModelId",
+}
 # Large machine-wide subtrees; new keys at their top level are still noticed.
 MACHINE_CLASS_LEVELS = {r"Software\Classes": 1, r"Software\Classes\Applications": 1}
 
