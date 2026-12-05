@@ -12,6 +12,10 @@ import third_party_licenses as licenses
 # Helpers
 APACHE_TEXT = "Apache License\nVersion 2.0, January 2004\n"
 MIT_TEXT = "Copyright (c) Someone\n\nPermission is hereby granted, free of charge, to any person\n"
+GPL3_TEXT = "GNU GENERAL PUBLIC LICENSE Version 3, 29 June 2007\n\nEveryone is permitted to copy and distribute verbatim copies\n"
+GPL2_TEXT = "GNU GENERAL PUBLIC LICENSE Version 2, June 1991\n\nEveryone is permitted to copy and distribute verbatim copies\n"
+LGPL3_TEXT = "GNU LESSER GENERAL PUBLIC LICENSE Version 3, 29 June 2007\n\nThis version of the GNU Lesser General Public License incorporates\n"
+AGPL3_TEXT = "GNU AFFERO GENERAL PUBLIC LICENSE Version 3, 19 November 2007\n\nEveryone is permitted to copy and distribute verbatim copies\n"
 
 
 def make_package(directory, name="example", license_expression="MIT", files=None):
@@ -70,6 +74,28 @@ class ProjectLicenseTests(unittest.TestCase):
             with self.subTest(project_license=project_license):
                 self.assertIn("Apache-2.0", licenses.allowed_licenses(project_license))
 
+    def test_gpl3_project_accepts_compatible_gnu_licenses(self):
+        allowed = licenses.allowed_licenses("GPL-3.0-or-later")
+        for expression in ["GPL-3.0-or-later", "GPL-3.0", "GPL-2.0-or-later", "LGPL-2.1-only", "LGPL-3.0+", "MIT AND LGPL-3.0-only"]:
+            with self.subTest(expression=expression):
+                licenses.choose_licenses(expression, allowed)
+
+    def test_gpl3_project_rejects_incompatible_gnu_licenses(self):
+        allowed = licenses.allowed_licenses("GPL-3.0-only")
+        for expression in ["GPL-2.0-only", "GPL-2.0", "AGPL-3.0-only", "LGPL-2.0-or-later"]:
+            with self.subTest(expression=expression), self.assertRaises(licenses.LicenseError):
+                licenses.choose_licenses(expression, allowed)
+
+    def test_gpl3_project_prefers_permissive_choice(self):
+        allowed = licenses.allowed_licenses("GPL-3.0-or-later")
+        self.assertEqual(licenses.choose_licenses("LGPL-3.0-or-later OR MIT", allowed), ["MIT"])
+
+    def test_permissive_projects_still_reject_gnu_licenses(self):
+        allowed = licenses.allowed_licenses("MIT")
+        for expression in ["LGPL-2.1-or-later", "GPL-3.0-or-later"]:
+            with self.subTest(expression=expression), self.assertRaises(licenses.LicenseError):
+                licenses.choose_licenses(expression, allowed)
+
     def test_rejects_project_license_without_list(self):
         for project_license in ["GPL-2.0-only", "LicenseRef-Proprietary"]:
             with self.subTest(project_license=project_license), self.assertRaises(licenses.LicenseError):
@@ -99,6 +125,35 @@ class BuildSectionsTests(unittest.TestCase):
         self.assertEqual(len(sections), 1)
         self.assertEqual(sections[0].license, "MIT")
         self.assertIn("Copyright (c) Someone", sections[0].text)
+
+    def test_uses_gnu_texts_for_gpl3_project(self):
+        allowed = licenses.allowed_licenses("GPL-3.0-or-later")
+        packages = [
+            make_package(self.directory.name, "library", "LGPL-3.0-or-later", {"COPYING": GPL3_TEXT, "COPYING.LESSER": LGPL3_TEXT}),
+            make_package(self.directory.name, "tool", "GPL-2.0-or-later", {"COPYING": GPL2_TEXT}),
+        ]
+        sections = licenses.build_sections(packages, allowed=allowed)
+        self.assertEqual([section.license for section in sections], ["LGPL-3.0-or-later", "GPL-2.0-or-later"])
+        self.assertEqual(sections[0].text, LGPL3_TEXT.strip() + "\n")
+        self.assertEqual(sections[1].text, GPL2_TEXT.strip() + "\n")
+
+    def test_detects_gnu_texts_across_line_breaks(self):
+        path = Path(self.directory.name, "COPYING")
+        for text, expected in [(GPL3_TEXT, {"GPL-3.0"}), (LGPL3_TEXT, {"LGPL-3.0"}), (GPL2_TEXT, {"GPL-2.0"}), (AGPL3_TEXT, {"AGPL-3.0"})]:
+            with self.subTest(expected=expected):
+                path.write_text(text.replace(" Version", "\n                       Version"), encoding="utf-8")
+                self.assertEqual(licenses.detect_licenses(path), expected)
+
+    def test_tells_isc_from_0bsd(self):
+        path = Path(self.directory.name, "LICENSE")
+        grant = "Permission to use, copy, modify, and/or distribute this software for any\npurpose with or without fee is hereby granted"
+        path.write_text(f"{grant}, provided that the above copyright notice and this\npermission notice appear in all copies.\n", encoding="utf-8")
+        self.assertEqual(licenses.detect_licenses(path), {"ISC"})
+        path.write_text(f"{grant}.\n", encoding="utf-8")
+        self.assertEqual(licenses.detect_licenses(path), {"0BSD"})
+        commented = f"{grant}, provided that the above\ncopyright notice and this permission notice appear in all copies.\n"
+        path.write_text("".join(f"// {line}\n" for line in commented.splitlines()), encoding="utf-8")
+        self.assertEqual(licenses.detect_licenses(path), {"ISC"})
 
     def test_generates_mit_text_without_file(self):
         package = make_package(self.directory.name)

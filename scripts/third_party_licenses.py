@@ -27,12 +27,31 @@ PERMISSIVE_LICENSES = [
     "MPL-2.0",
 ]
 
+# GNU licenses whose components a GPL-3.0 program may ship (per the FSF compatibility list), including the
+# deprecated SPDX identifiers that crates and license texts still use. GPL-2.0-only and AGPL-3.0 are not.
+GPL3_COPYLEFT_LICENSES = [
+    "LGPL-2.1-only",
+    "LGPL-2.1",
+    "LGPL-2.1-or-later",
+    "LGPL-2.1+",
+    "LGPL-3.0-only",
+    "LGPL-3.0",
+    "LGPL-3.0-or-later",
+    "LGPL-3.0+",
+    "GPL-2.0-or-later",
+    "GPL-2.0+",
+    "GPL-3.0-only",
+    "GPL-3.0",
+    "GPL-3.0-or-later",
+    "GPL-3.0+",
+]
+
 # Licenses that a program under the key may ship, in order of preference when a package offers a choice.
 # Every permissive entry is also compatible with GPL-3.0; GPL-2.0 would exclude Apache-2.0, so it has no entry yet.
-ALLOWED_BY_PROJECT_LICENSE = dict.fromkeys(
-    ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Zlib", "GPL-3.0-only", "GPL-3.0-or-later"],
-    PERMISSIVE_LICENSES,
-)
+ALLOWED_BY_PROJECT_LICENSE = {
+    **dict.fromkeys(["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Zlib"], PERMISSIVE_LICENSES),
+    **dict.fromkeys(["GPL-3.0-only", "GPL-3.0-or-later"], PERMISSIVE_LICENSES + GPL3_COPYLEFT_LICENSES),
+}
 DEFAULT_PROJECT_LICENSE = "MIT"
 
 CONTENT_MARKERS = [
@@ -50,7 +69,15 @@ CONTENT_MARKERS = [
     ("BSD-2-Clause", "Redistribution and use in source and binary forms"),
     ("ISC", "Permission to use, copy, modify, and/or distribute this software for any"),
     ("ISC", "Permission to use, copy, modify, and distribute this software for any"),
+    # GNU texts cannot say "only" or "or later"; that is in the source files, so the strict reading is used.
+    ("GPL-3.0", "GNU GENERAL PUBLIC LICENSE Version 3, 29 June 2007"),
+    ("GPL-2.0", "GNU GENERAL PUBLIC LICENSE Version 2, June 1991"),
+    ("LGPL-3.0", "GNU LESSER GENERAL PUBLIC LICENSE Version 3, 29 June 2007"),
+    ("LGPL-2.1", "GNU LESSER GENERAL PUBLIC LICENSE Version 2.1, February 1999"),
+    ("AGPL-3.0", "GNU AFFERO GENERAL PUBLIC LICENSE Version 3, 19 November 2007"),
 ]
+
+ISC_CONDITION = "provided that the above copyright notice and this permission notice appear in all copies"
 
 NAME_MARKERS = [
     ("Apache-2.0", "apache"),
@@ -224,11 +251,24 @@ def base_license(license_id):
     return license_id.split(" WITH ")[0]
 
 
+def license_family(license_id):
+    return re.sub(r"(-only|-or-later|\+)$", "", base_license(license_id))
+
+
+def normalized(text):
+    # Words only, so that line breaks, comment markers and punctuation do not hide a license text.
+    return " ".join(re.findall(r"[a-z0-9]+", text.lower()))
+
+
 def detect_licenses(path):
     text = path.read_text(encoding="utf-8", errors="replace")
-    found = {license_id for license_id, marker in CONTENT_MARKERS if marker.lower() in text.lower()}
+    found = {license_id for license_id, marker in CONTENT_MARKERS if normalized(marker) in normalized(text)}
     if "BSD-3-Clause" in found:
         found.discard("BSD-2-Clause")
+    # 0BSD is ISC without the condition to keep the copyright notice.
+    if "ISC" in found and normalized(ISC_CONDITION) not in normalized(text):
+        found.discard("ISC")
+        found.add("0BSD")
     if "Apache-2.0" in found and "Permission is hereby granted" not in text:
         found.discard("MIT")
     name = path.name.lower()
@@ -280,8 +320,8 @@ def mit_text(package):
 
 def find_text(package, license_id):
     files = license_files(package)
-    wanted = base_license(license_id)
-    matches = [path for path in files if wanted in detect_licenses(path)]
+    wanted = license_family(license_id)
+    matches = [path for path in files if wanted in {license_family(found) for found in detect_licenses(path)}]
     if matches:
         return read_text(matches[0])
     if wanted == "MIT":
