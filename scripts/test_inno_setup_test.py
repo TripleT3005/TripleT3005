@@ -1,3 +1,4 @@
+import os
 import sys
 import tempfile
 import unittest
@@ -76,6 +77,23 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(setup_test.registry_keys(winreg, winreg.HKEY_CURRENT_USER, "Software\\TripleT3005\\Missing"), set())
         self.assertEqual(setup_test.registry_values(winreg, winreg.HKEY_CURRENT_USER, "Software\\TripleT3005\\Missing"), set())
         self.assertTrue(any(entry.startswith("registry:HKCU\\Software") for entry in setup_test.snapshot(winreg)))
+
+    @unittest.skipUnless(sys.platform == "win32", "needs the Windows registry")
+    def test_skips_registrations_of_packaged_apps(self):
+        import winreg
+
+        base = f"Software\\TripleT3005-test-{os.getpid()}"
+        skipped = f"{base}\\Classes\\Extensions"
+        winreg.CreateKey(winreg.HKEY_CURRENT_USER, f"{skipped}\\ContractId\\Windows.BackgroundTasks").Close()
+        winreg.CreateKey(winreg.HKEY_CURRENT_USER, f"{base}\\Classes\\App").Close()
+        try:
+            keys = setup_test.registry_keys(winreg, winreg.HKEY_CURRENT_USER, base, skip={skipped})
+        finally:
+            for key in (f"{skipped}\\ContractId\\Windows.BackgroundTasks", f"{skipped}\\ContractId", skipped, f"{base}\\Classes\\App", f"{base}\\Classes", base):
+                winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key)
+        self.assertEqual(keys, {f"{base}\\Classes", f"{base}\\Classes\\App"})
+        for path in ("Extensions", "ActivatableClasses", "PackagedCom"):
+            self.assertIn(f"Software\\Classes\\{path}", setup_test.SKIPPED_USER_KEYS)
 
     def test_reports_a_missing_installer(self):
         with tempfile.TemporaryDirectory() as directory:
