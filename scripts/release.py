@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
+import time
 import tomllib
+import urllib.error
+import urllib.request
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
@@ -22,6 +27,15 @@ CATEGORIES = {
 }
 MSBUILD_SUFFIXES = {".csproj", ".props", ".fsproj", ".vbproj"}
 VIRUSTOTAL_URL = "https://www.virustotal.com/gui/file/{hash}"
+VIRUSTOTAL_API = "https://www.virustotal.com/api/v3"
+# VirusTotal accepts direct uploads up to 32 MB; larger files need a one-time upload address.
+VIRUSTOTAL_DIRECT_LIMIT = 32 * 1024 * 1024
+# The free public API allows 4 requests per minute.
+VIRUSTOTAL_INTERVAL = 15
+VIRUSTOTAL_RETRY_DELAYS = (30, 60, 120)
+VIRUSTOTAL_RETRY_STATUSES = {429, 500, 502, 503, 504}
+VIRUSTOTAL_TIMEOUT = 600
+UPLOAD_CHUNK_SIZE = 1024 * 1024
 DISCORD_DESCRIPTION_LIMIT = 4000
 DISCORD_COLOR = 0x2F6B4E
 ICON_PATH = Path("assets/icons/icon-256.png")
@@ -30,6 +44,12 @@ ICON_PATH = Path("assets/icons/icon-256.png")
 # Types
 class ReleaseError(Exception):
     pass
+
+
+class VirusTotalError(Exception):
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status
 
 
 # Manifests
@@ -279,6 +299,95 @@ def scan_notes(notes, files, today=None):
     return "\n".join(lines) + "\n"
 
 
+def multipart_request(url, path, headers):
+    boundary = uuid.uuid4().hex
+    name = path.name.replace('"', "%22")
+    head = (
+        f"--{boundary}\r\n"
+        f'Content-Disposition: form-data; name="file"; filename="{name}"\r\n'
+        "Content-Type: application/octet-stream\r\n\r\n"
+    ).encode("utf-8")
+    tail = f"\r\n--{boundary}--\r\n".encode("utf-8")
+
+    def body():
+        yield head
+        with path.open("rb") as file:
+            while chunk := file.read(UPLOAD_CHUNK_SIZE):
+                yield chunk
+        yield tail
+
+    length = len(head) + path.stat().st_size + len(tail)
+    headers = {**headers, "Content-Type": f"multipart/form-data; boundary={boundary}", "Content-Length": str(length)}
+    return urllib.request.Request(url, data=body(), headers=headers, method="POST")
+
+
+def error_detail(error):
+    try:
+        detail = json.loads(error.read())["error"]
+        return f"{detail['code']}: {detail['message']}"
+    except (ValueError, KeyError, TypeError, OSError):
+        return str(error.reason)
+
+
+class VirusTotal:
+    def __init__(self, api_key, urlopen=urllib.request.urlopen, sleep=time.sleep, clock=time.monotonic):
+        self.headers = {"x-apikey": api_key, "Accept": "application/json"}
+        self.urlopen = urlopen
+        self.sleep = sleep
+        self.clock = clock
+        self.next_request = None
+
+    def wait_turn(self):
+        if self.next_request is not None:
+            remaining = self.next_request - self.clock()
+            if remaining > 0:
+                self.sleep(remaining)
+        self.next_request = self.clock() + VIRUSTOTAL_INTERVAL
+
+    def send(self, make_request):
+        # A request is built anew for each attempt because an upload body can only be read once.
+        for delay in (*VIRUSTOTAL_RETRY_DELAYS, None):
+            self.wait_turn()
+            try:
+                with self.urlopen(make_request(), timeout=VIRUSTOTAL_TIMEOUT) as response:
+                    return response.read()
+            except urllib.error.HTTPError as error:
+                failure = VirusTotalError(f"HTTP {error.code} {error_detail(error)}", error.code)
+                if error.code not in VIRUSTOTAL_RETRY_STATUSES:
+                    raise failure from error
+            except (urllib.error.URLError, OSError) as error:
+                failure = VirusTotalError(str(getattr(error, "reason", error)))
+            if delay is None:
+                raise failure
+            print(f"VirusTotal: {failure}; retrying in {delay} s")
+            self.sleep(delay)
+
+    def upload(self, path):
+        url = f"{VIRUSTOTAL_API}/files"
+        if path.stat().st_size > VIRUSTOTAL_DIRECT_LIMIT:
+            answer = self.send(lambda: urllib.request.Request(f"{VIRUSTOTAL_API}/files/upload_url", headers=self.headers))
+            url = json.loads(answer)["data"]
+        self.send(lambda: multipart_request(url, path, self.headers))
+
+
+def upload_to_virustotal(client, files):
+    uploaded = []
+    for index, file in enumerate(files):
+        try:
+            client.upload(Path(file))
+        except (VirusTotalError, ValueError, KeyError, OSError) as error:
+            print(f"::warning::VirusTotal upload of {Path(file).name} failed: {error}")
+            if getattr(error, "status", None) == 429:
+                skipped = ", ".join(Path(rest).name for rest in files[index + 1 :])
+                if skipped:
+                    print(f"::warning::VirusTotal quota exceeded; skipped {skipped}")
+                break
+            continue
+        print(f"Uploaded {file} to VirusTotal")
+        uploaded.append(file)
+    return uploaded
+
+
 # Discord
 def discord_notes(section):
     lines = section.splitlines()
@@ -364,6 +473,19 @@ def command_scan_notes(options):
     options.output.write_text(scan_notes(notes, options.files), encoding="utf-8", newline="\n")
 
 
+def command_virustotal(options):
+    api_key = os.environ.get("VT_API_KEY", "")
+    if not api_key:
+        print("::warning::VT_API_KEY is not set, so nothing was uploaded to VirusTotal")
+        return
+    uploaded = upload_to_virustotal(VirusTotal(api_key), options.files)
+    if not uploaded:
+        print("::warning::No file was uploaded to VirusTotal, so the release notes have no scan links")
+        return
+    notes = options.notes.read_text(encoding="utf-8")
+    options.output.write_text(scan_notes(notes, uploaded), encoding="utf-8", newline="\n")
+
+
 def command_discord(options):
     icon_url = ""
     if options.commit and ICON_PATH.is_file():
@@ -409,6 +531,15 @@ def main(arguments=None):
     scanned.add_argument("--output", type=Path, required=True)
     scanned.add_argument("files", nargs="+")
     scanned.set_defaults(handler=command_scan_notes)
+
+    virustotal = commands.add_parser(
+        "virustotal",
+        help="Upload files to VirusTotal (API key in VT_API_KEY) and write release notes with links to the uploaded ones",
+    )
+    virustotal.add_argument("--notes", type=Path, required=True)
+    virustotal.add_argument("--output", type=Path, required=True, help="Written only if at least one file was uploaded")
+    virustotal.add_argument("files", nargs="+")
+    virustotal.set_defaults(handler=command_virustotal)
 
     discord = commands.add_parser("discord", help="Write the Discord webhook message for a release")
     discord.add_argument("--repository", required=True, help="owner/name")
