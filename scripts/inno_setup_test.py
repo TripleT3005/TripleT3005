@@ -14,12 +14,17 @@ SILENT = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
 SETUP_TIMEOUT = 600
 UNINSTALL_TIMEOUT = 180
 # Subtrees of HKCU\Software that Windows and the runner change on their own;
-# the shell adds AppUserModelId keys whenever a program shows a tray icon.
+# the shell adds AppUserModelId keys whenever a program shows a tray icon, and
+# Windows registers packaged apps such as Microsoft.SecHealthUI under Extensions,
+# ActivatableClasses and PackagedCom while a test runs.
 SKIPPED_USER_KEYS = {
     r"Software\Microsoft",
     r"Software\Policies",
     r"Software\Classes\Local Settings",
     r"Software\Classes\AppUserModelId",
+    r"Software\Classes\Extensions",
+    r"Software\Classes\ActivatableClasses",
+    r"Software\Classes\PackagedCom",
 }
 # Large machine-wide subtrees; new keys at their top level are still noticed.
 MACHINE_CLASS_LEVELS = {r"Software\Classes": 1, r"Software\Classes\Applications": 1}
