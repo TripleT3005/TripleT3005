@@ -3,9 +3,14 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "check": "biome ci --error-on-warnings",
+    "format": "biome check --write",
     "stats": "node scripts/language-stats.mjs"
   },
   "dependencies": {
     "devicon": "2.18.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10"
   }
 }
