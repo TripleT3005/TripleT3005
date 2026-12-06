@@ -48,9 +48,7 @@ async function getJson(url) {
 }
 
 async function getRepositories() {
-  const baseUrl = statsToken
-    ? "https://api.github.com/user/repos?affiliation=owner&visibility=all"
-    : `https://api.github.com/users/${owner}/repos?type=owner`;
+  const baseUrl = statsToken ? "https://api.github.com/user/repos?affiliation=owner&visibility=all" : `https://api.github.com/users/${owner}/repos?type=owner`;
   const repositories = [];
 
   for (let page = 1; ; page++) {

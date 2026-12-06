@@ -60,7 +60,19 @@ function renderPixels(svg, sizes) {
     const page = join(directory, "render.html");
     writeFileSync(page, renderPage(svg, sizes));
     // The virtual time budget lets the image load and draw before the DOM is dumped.
-    const dom = execFileSync(findBrowser(), ["--headless=new", "--disable-gpu", "--no-first-run", `--user-data-dir=${join(directory, "profile")}`, "--virtual-time-budget=10000", "--dump-dom", pathToFileURL(page).href], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
+    const dom = execFileSync(
+      findBrowser(),
+      [
+        "--headless=new",
+        "--disable-gpu",
+        "--no-first-run",
+        `--user-data-dir=${join(directory, "profile")}`,
+        "--virtual-time-budget=10000",
+        "--dump-dom",
+        pathToFileURL(page).href,
+      ],
+      { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] },
+    );
     const json = /<pre id="out">([^<]*)<\/pre>/.exec(dom)?.[1];
     if (!json || json === "ERROR") throw new Error("The browser could not render the SVG");
     return new Map(Object.entries(JSON.parse(json)).map(([size, data]) => [Number(size), Buffer.from(data, "base64")]));
@@ -99,7 +111,12 @@ export function encodePng(size, rgba) {
   header.set([8, 6, 0, 0, 0], 8);
   const rows = Buffer.alloc((size * 4 + 1) * size);
   for (let y = 0; y < size; y++) rgba.copy(rows, y * (size * 4 + 1) + 1, y * size * 4, (y + 1) * size * 4);
-  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", header), chunk("IDAT", deflateSync(rows, { level: 9 })), chunk("IEND", Buffer.alloc(0))]);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(rows, { level: 9 })),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
 }
 
 // ICO
