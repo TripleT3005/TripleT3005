@@ -251,7 +251,7 @@ The tables between `<!-- languages:start -->` and `<!-- languages:end -->` are g
     repository: ${{ steps.version.outputs.repository-url }}
 ```
 
-Inputs: `lang` (default `lang`), `document` (default `LANGUAGES.md`), `name-column` (default `Name in the app`), `repository`, `extra-keys` (key patterns allowed without an English text, one per line, for example `layout.*`) and `strict-escapes` (`true` allows a backslash only as `\` or `\n`, for parsers that read both).
+Inputs: `lang` (default `lang`), `document` (default `LANGUAGES.md`), `name-column` (default `Name in the app`), `repository`, `extra-keys` (key patterns allowed without an English text, one per line, for example `layout.*`) and `strict-escapes` (`true` allows a backslash only as `\\` or `\n`, for parsers that read both).
 
 To update the tables locally (PowerShell):
 
@@ -513,7 +513,7 @@ Die Tabellen zwischen `<!-- languages:start -->` und `<!-- languages:end -->` we
     repository: ${{ steps.version.outputs.repository-url }}
 ```
 
-Eingaben: `lang` (Standard `lang`), `document` (Standard `LANGUAGES.md`), `name-column` (Standard `Name in the app`), `repository`, `extra-keys` (Schlüsselmuster, die ohne englischen Text erlaubt sind, eines pro Zeile, z. B. `layout.*`) und `strict-escapes` (`true` erlaubt einen Backslash nur als `\` oder `\n`, für Parser, die beides lesen).
+Eingaben: `lang` (Standard `lang`), `document` (Standard `LANGUAGES.md`), `name-column` (Standard `Name in the app`), `repository`, `extra-keys` (Schlüsselmuster, die ohne englischen Text erlaubt sind, eines pro Zeile, z. B. `layout.*`) und `strict-escapes` (`true` erlaubt einen Backslash nur als `\\` oder `\n`, für Parser, die beides lesen).
 
 Tabellen lokal aktualisieren (PowerShell):
 
