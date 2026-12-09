@@ -67,7 +67,7 @@ Further inputs: `changelog` and `tag-prefix` (default `v`, for example `firmware
 
 ### publish-release
 
-Adds a `.sha256` file for every release file, takes the release notes from the changelog section of `version`, creates a build provenance attestation (public repositories only, check with `gh attestation verify FILE --repo OWNER/NAME`; the `.sha256` files get none, as the attestation of a file already covers its hash), creates the release and adds VirusTotal scan links (files over 32 MB go through the upload address VirusTotal hands out for them). The uploads keep to the 4 requests per minute of the free VirusTotal API (one every 15 seconds, retries with a pause after errors). Without `vt-api-key` the scan is skipped with a warning; if an upload still fails, the release stays as published, the job only warns and the notes link the files that were uploaded. With `dry-run: "true"` it only prepares files and notes, for pull requests. The job needs `contents: write`, `id-token: write` and `attestations: write`.
+Adds a `.sha256` file for every release file, takes the release notes from the changelog section of `version`, creates a build provenance attestation for every release file including the `.sha256` files (public repositories only, check with `gh attestation verify FILE --repo OWNER/NAME`), creates the release and adds VirusTotal scan links (files over 32 MB go through the upload address VirusTotal hands out for them). The uploads keep to the 4 requests per minute of the free VirusTotal API (one every 15 seconds, retries with a pause after errors). Without `vt-api-key` the scan is skipped with a warning; if an upload still fails, the release stays as published, the job only warns and the notes link the files that were uploaded. With `dry-run: "true"` it only prepares files and notes, for pull requests. The job needs `contents: write`, `id-token: write` and `attestations: write`.
 
 ```yaml
 - uses: TripleT3005/TripleT3005/actions/publish-release@main
@@ -81,7 +81,7 @@ Adds a `.sha256` file for every release file, takes the release notes from the c
     dry-run: ${{ github.event_name == 'pull_request' }}
 ```
 
-Further inputs: `title` (default: the tag), `changelog`, `extra-notes` and `latest` (pre-releases are never marked as the latest release).
+Further inputs: `title` (default: the tag), `changelog`, `extra-notes` and `latest` (pre-releases are never marked as the latest release). Outputs `files`, the published files with their `.sha256` files, one per line.
 
 ### inno-setup
 
@@ -329,7 +329,7 @@ Weitere Eingaben: `changelog` und `tag-prefix` (Standard `v`, z. B. `firmware-v`
 
 ### publish-release
 
-Legt zu jeder Release-Datei eine `.sha256`-Datei an, übernimmt die Release-Notizen aus dem Changelog-Abschnitt von `version`, erstellt einen Herkunftsnachweis (nur bei öffentlichen Repositorys, prüfbar mit `gh attestation verify DATEI --repo OWNER/NAME`; die `.sha256`-Dateien bekommen keinen, da der Nachweis einer Datei ihren Hash schon abdeckt), erstellt das Release und ergänzt VirusTotal-Links (Dateien über 32 MB über die Upload-Adresse, die VirusTotal dafür ausgibt). Die Uploads halten die 4 Anfragen pro Minute der kostenlosen VirusTotal-API ein (eine alle 15 Sekunden, nach Fehlern neue Versuche mit Pause). Ohne `vt-api-key` entfällt der Scan mit einer Warnung; scheitert ein Upload trotzdem, bleibt das Release wie veröffentlicht, der Job warnt nur, und die Notizen verlinken die hochgeladenen Dateien. Mit `dry-run: "true"` bereitet sie nur Dateien und Notizen vor, für Pull Requests. Der Job braucht `contents: write`, `id-token: write` und `attestations: write`.
+Legt zu jeder Release-Datei eine `.sha256`-Datei an, übernimmt die Release-Notizen aus dem Changelog-Abschnitt von `version`, erstellt für jede Release-Datei einschließlich der `.sha256`-Dateien einen Herkunftsnachweis (nur bei öffentlichen Repositorys, prüfbar mit `gh attestation verify DATEI --repo OWNER/NAME`), erstellt das Release und ergänzt VirusTotal-Links (Dateien über 32 MB über die Upload-Adresse, die VirusTotal dafür ausgibt). Die Uploads halten die 4 Anfragen pro Minute der kostenlosen VirusTotal-API ein (eine alle 15 Sekunden, nach Fehlern neue Versuche mit Pause). Ohne `vt-api-key` entfällt der Scan mit einer Warnung; scheitert ein Upload trotzdem, bleibt das Release wie veröffentlicht, der Job warnt nur, und die Notizen verlinken die hochgeladenen Dateien. Mit `dry-run: "true"` bereitet sie nur Dateien und Notizen vor, für Pull Requests. Der Job braucht `contents: write`, `id-token: write` und `attestations: write`.
 
 ```yaml
 - uses: TripleT3005/TripleT3005/actions/publish-release@main
@@ -343,7 +343,7 @@ Legt zu jeder Release-Datei eine `.sha256`-Datei an, übernimmt die Release-Noti
     dry-run: ${{ github.event_name == 'pull_request' }}
 ```
 
-Weitere Eingaben: `title` (Standard: der Tag), `changelog`, `extra-notes` und `latest` (Vorabversionen werden nie als neuestes Release markiert).
+Weitere Eingaben: `title` (Standard: der Tag), `changelog`, `extra-notes` und `latest` (Vorabversionen werden nie als neuestes Release markiert). Gibt `files` aus, die veröffentlichten Dateien mit ihren `.sha256`-Dateien, eine pro Zeile.
 
 ### inno-setup
 
