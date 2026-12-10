@@ -158,6 +158,7 @@ jobs:
           test -z "${{ steps.sample-version.outputs.homepage-url }}"
 
       - name: Publish the sample crate as a dry run
+        id: sample-release
         uses: ./actions/publish-release
         with:
           version: ${{ steps.sample-version.outputs.version }}
@@ -171,6 +172,15 @@ jobs:
         shell: bash
         working-directory: sample
         run: sha256sum --check Cargo.toml.sha256 Cargo.lock.sha256
+
+      - name: Verify the files to attest
+        shell: bash
+        env:
+          FILES: ${{ steps.sample-release.outputs.files }}
+        run: |
+          printf '%s\n' "$FILES"
+          expected=$'sample/Cargo.lock\nsample/Cargo.lock.sha256\nsample/Cargo.toml\nsample/Cargo.toml.sha256'
+          test "$(printf '%s\n' "$FILES" | sed '/^$/d' | LC_ALL=C sort)" = "$expected"
 
       - name: Pack the sample crate
         id: sample-archive

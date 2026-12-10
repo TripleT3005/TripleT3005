@@ -33,6 +33,11 @@ inputs:
     description: Prepare files and notes but publish nothing, for pull requests
     default: "false"
 
+outputs:
+  files:
+    description: Published files with their .sha256 files, one per line
+    value: ${{ steps.prepare.outputs.files }}
+
 runs:
   using: composite
   steps:
@@ -67,12 +72,18 @@ runs:
         "$python" "$GITHUB_ACTION_PATH/../../scripts/release.py" notes \
           --version "$VERSION" --changelog "$CHANGELOG" --extra "$EXTRA_NOTES" --output "$RUNNER_TEMP/release-notes.md"
         echo "list=$list" >> "$GITHUB_OUTPUT"
+        delimiter="files_$("$python" -c 'import secrets; print(secrets.token_hex(16))')"
+        {
+          echo "files<<$delimiter"
+          while IFS= read -r file; do printf '%s\n%s.sha256\n' "$file" "$file"; done < "$list"
+          echo "$delimiter"
+        } >> "$GITHUB_OUTPUT"
 
     - name: Attest build provenance
       if: inputs.dry-run != 'true' && !github.event.repository.private
       uses: actions/attest-build-provenance@v4
       with:
-        subject-path: ${{ inputs.files }}
+        subject-path: ${{ steps.prepare.outputs.files }}
 
     - name: Create release
       shell: bash
