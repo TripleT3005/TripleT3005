@@ -237,7 +237,7 @@ Inputs: `info-plist` (default `installer/macos/Info.plist`) and `output` (defaul
 
 Checks the `.lang` files and the language tables in `LANGUAGES.md`. The program's own code that reads the files stays in the project. Checked for every file:
 
-- Header: title `# <App> language file: <English name> (<code>)` with the same app in all files, `# Category:` `standard`, `dialect` or `fun`, the AI notice, the link to `<repository>/issues` and `# Reviewed by:` (`-` or `@name, @name`).
+- Header: title `# <App> language file: <English name> (<code>)` with the same app in all files, `# Category:` `standard`, `dialect` or `fun`, the AI notice, the link to `<repository>/issues` and exactly one `# Reviewed by:` line with `-` or GitHub user names as `@name, @name`.
 - The file name is a BCP 47 code (`de`, `pt-BR`, `zh-Hans`, `nds`, `de-x-amtsdt`).
 - `language.name` is set, `language.fallback` names an existing file without a loop, `language.direction` is only `rtl`.
 - Each line is `key = text`, no key twice, every key exists in `en.lang`, and placeholders such as `{name}` match the English text.
@@ -499,7 +499,7 @@ Eingaben: `info-plist` (Standard `installer/macos/Info.plist`) und `output` (Sta
 
 Prüft die `.lang`-Dateien und die Sprachtabellen in `LANGUAGES.md`. Der Code des Programms, der die Dateien liest, bleibt im Projekt. Geprüft wird für jede Datei:
 
-- Kopf: Titel `# <App> language file: <englischer Name> (<Code>)` mit derselben App in allen Dateien, `# Category:` `standard`, `dialect` oder `fun`, der KI-Hinweis, der Link zu `<repository>/issues` und `# Reviewed by:` (`-` oder `@name, @name`).
+- Kopf: Titel `# <App> language file: <englischer Name> (<Code>)` mit derselben App in allen Dateien, `# Category:` `standard`, `dialect` oder `fun`, der KI-Hinweis, der Link zu `<repository>/issues` und genau eine Zeile `# Reviewed by:` mit `-` oder GitHub-Namen als `@name, @name`.
 - Der Dateiname ist ein BCP-47-Code (`de`, `pt-BR`, `zh-Hans`, `nds`, `de-x-amtsdt`).
 - `language.name` ist gesetzt, `language.fallback` nennt eine vorhandene Datei ohne Kreis, `language.direction` ist nur `rtl`.
 - Jede Zeile ist `Schlüssel = Text`, kein Schlüssel doppelt, jeder Schlüssel steht in `en.lang`, und Platzhalter wie `{name}` stimmen mit dem englischen Text überein.

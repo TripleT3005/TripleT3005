@@ -30,6 +30,7 @@ ENGLISH = language_file("en", "English", reviewed="@TripleT3005", body="language
 GERMAN = language_file("de", "German", reviewed="@TripleT3005, @helper", body="language.name = Deutsch\nmenu.open = {name} öffnen\n")
 BAVARIAN = language_file("bar", "Bavarian", "dialect", body="language.name = Boarisch\nlanguage.fallback = de\nmenu.quit = Aufhean\n")
 DOCUMENT = "# Languages\n\nIntro text.\n\n<!-- languages:start -->\n\nold\n\n<!-- languages:end -->\n\nOutro.\n"
+REVIEWED_FORMAT = "line {line}: write '# Reviewed by: -' or '# Reviewed by: @name, @name' with GitHub user names"
 
 
 class SampleFolder(unittest.TestCase):
@@ -68,6 +69,52 @@ class ParsingTests(unittest.TestCase):
         self.assertEqual(language.entries, {"language.name": "Deutsch", "menu.open": "{name} öffnen"})
         self.assertEqual(language.problems, [])
 
+    def test_reads_reviewers_in_the_documented_format(self):
+        longest = "a" * 39
+        cases = {
+            "-": [],
+            "-  ": [],
+            "@helper": ["helper"],
+            "@TripleT3005, @sample-reviewer": ["TripleT3005", "sample-reviewer"],
+            "@helper,@a1": ["helper", "a1"],
+            f"@{longest}": [longest],
+        }
+        for value, reviewers in cases.items():
+            with self.subTest(value=value):
+                language = languages.parse("de", language_file("de", "German", reviewed=value))
+                self.assertEqual((language.reviewers, language.problems), (reviewers, []))
+
+    def test_rejects_other_reviewer_formats(self):
+        values = [
+            "",
+            "none",
+            "Sample Reviewer",
+            "sample-reviewer",
+            "@Sample Reviewer",
+            "@sample-reviewer (2026-12-01)",
+            "@sample_reviewer",
+            "@sample.reviewer",
+            "@-sample",
+            "@sample-",
+            "@" + "a" * 40,
+            "-, @helper",
+            "@helper,",
+            "@helper, , @a1",
+            "@helper, Sample Reviewer",
+        ]
+        for value in values:
+            with self.subTest(value=value):
+                language = languages.parse("de", language_file("de", "German", reviewed=value))
+                self.assertEqual(language.reviewers, [])
+                self.assertEqual(language.problems, [REVIEWED_FORMAT.format(line=5)])
+
+    def test_rejects_misspelled_reviewer_lines(self):
+        for line in ("# reviewed by: @helper", "#Reviewed by: -", "# Reviewed  by: -", "# REVIEWED BY: -", "# Reviewed by Sample Reviewer"):
+            with self.subTest(line=line):
+                language = languages.parse("de", language_file("de", "German").replace("# Reviewed by: -", line))
+                self.assertEqual(language.reviewers, [])
+                self.assertEqual(language.problems, [REVIEWED_FORMAT.format(line=5)])
+
     def test_reports_broken_lines_and_duplicates(self):
         language = languages.parse("de", "a = 1\nbroken\nempty =\na = 2\n")
         self.assertEqual(language.problems, ["line 2: expected key = text", "line 3: expected key = text", "line 4: a appears twice"])
@@ -100,6 +147,21 @@ class CheckTests(SampleFolder):
                 "fr.lang: language.name is missing",
             ],
         )
+
+    def test_reports_the_reviewer_format_without_repeating_the_value(self):
+        self.write("de", GERMAN.replace("@TripleT3005, @helper", "Sample Reviewer"))
+        self.write("bar", BAVARIAN.replace("# Reviewed by: -", "#Reviewed by: Sample Reviewer"))
+        expected = [f"bar.lang: {REVIEWED_FORMAT.format(line=5)}", f"de.lang: {REVIEWED_FORMAT.format(line=5)}"]
+        self.assertEqual(self.problems(), expected)
+        code, output = self.main("--write")
+        self.assertEqual(code, 1)
+        self.assertEqual([line.removeprefix("::error::") for line in output.splitlines() if line.startswith("::error::")], expected)
+        self.assertNotIn("Sample Reviewer", output)
+        self.assertNotIn("Sample Reviewer", self.document.read_text(encoding="utf-8"))
+
+    def test_reports_a_second_reviewer_line(self):
+        self.write("de", GERMAN.replace("# Reviewed by: @TripleT3005, @helper\n", "# Reviewed by: @TripleT3005, @helper\n# Reviewed by: -\n"))
+        self.assertEqual(self.problems(), ["de.lang: the line '# Reviewed by: …' appears 2 times"])
 
     def test_reports_invalid_codes(self):
         for code in ("FRA", "de_AT", "de-x-toolongname", "english"):
