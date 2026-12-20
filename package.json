@@ -11,6 +11,6 @@
     "devicon": "2.18.0"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.10"
+    "@biomejs/biome": "2.6.11"
   }
 }
