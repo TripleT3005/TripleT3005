@@ -188,6 +188,22 @@ class GitTests(unittest.TestCase):
         self.assertEqual(updates.latest_tag("v*", self.path), "v1.0.0")
         self.assertEqual(updates.latest_tag("firmware-v*", self.path), "firmware-v2.0.0")
 
+    def test_starts_from_release_tag_outside_the_branch(self):
+        self.commit(UREQ_MESSAGE, "dependabot[bot]", "lock 2")
+        self.run_git("switch", "--quiet", "--create", "release")
+        self.commit("Release", "Someone", "lock 3", tag="v1.1.0")
+        self.run_git("switch", "--quiet", "-")
+        self.commit(UREQ_MESSAGE.replace("ureq", "toml"), "dependabot[bot]", "lock 4")
+        since = updates.latest_tag("v*", self.path)
+        self.assertEqual(since, "v1.1.0")
+        messages = updates.dependabot_messages(since, "app/Cargo.lock", self.path)
+        self.assertEqual(list(updates.collect_updates(messages)), ["toml"])
+
+    def test_picks_newest_version_as_latest_tag(self):
+        for tag in ("v1.10.0", "v1.9.0", "v1.10.0-beta.1"):
+            self.run_git("tag", tag)
+        self.assertEqual(updates.latest_tag("v*", self.path), "v1.10.0")
+
     def test_returns_no_tag_without_release(self):
         self.run_git("tag", "--delete", "v1.0.0")
         self.assertIsNone(updates.latest_tag("v*", self.path))
