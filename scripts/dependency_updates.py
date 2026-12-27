@@ -41,10 +41,9 @@ def git(*arguments, cwd=None):
 
 
 def latest_tag(pattern="v*", cwd=None):
-    try:
-        return git("describe", "--tags", "--abbrev=0", "--match", pattern, "HEAD", cwd=cwd).strip() or None
-    except subprocess.CalledProcessError:
-        return None
+    # Release tags point to merge commits on main that dev does not contain, so "git describe" would miss them there.
+    tags = git("tag", "--list", pattern, cwd=cwd).split()
+    return max(tags, key=lambda tag: version_key(re.sub(r"^\D+", "", tag)), default=None)
 
 
 def dependabot_messages(since, lockfile=None, cwd=None):
